@@ -131,3 +131,66 @@ func TestBlameFindsTheFault(t *testing.T) {
 		t.Fatalf("html: %v", err)
 	}
 }
+
+// A passing fork sample promotes into a cassette only once the code
+// contains the fix, and the cassette then fails if the fix is reverted.
+func TestPromotedForkIsARegressionTest(t *testing.T) {
+	data, err := os.ReadFile(cassette)
+	if err != nil {
+		t.Skip("no cassette yet")
+	}
+	ctx := context.Background()
+	store := memstore.New()
+	traceID, err := trace.Import(ctx, bytes.NewReader(data), store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buggy, err := triage.NewTriage(triage.DefaultSQLInstructions, triage.Models{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixed, err := triage.NewTriage(triage.FixedSQLInstructions, triage.Models{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fork, err := replay.Fork(ctx, buggy, store, traceID, triage.ForkOptions(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample, base := fork.Treatment.Samples[0].TraceID, fork.Baseline.Samples[0].TraceID
+
+	// The code doesn't contain the fix yet: refused, at the fork point.
+	_, err = replay.Promote(ctx, buggy, store, sample, replay.PromoteOptions{})
+	var de *replay.DivergenceError
+	if !errors.As(err, &de) || de.Divergence.Path != "/metrics#0/sql#0" || de.Divergence.Effect != "llm#0" {
+		t.Fatalf("promote against the buggy code: %v", err)
+	}
+	// A failing sample is refused even when the code reproduces it.
+	if _, err := replay.Promote(ctx, buggy, store, base, replay.PromoteOptions{}); !errors.Is(err, replay.ErrSampleFailed) {
+		t.Fatalf("promote a failing sample: %v", err)
+	}
+	// With the fix in the code, the sample promotes.
+	res, err := replay.Promote(ctx, fixed, store, sample, replay.PromoteOptions{Verify: []string{"tool:*"}})
+	if err != nil || len(res.Bundle) == 0 || !res.Verdict.Pass {
+		t.Fatalf("promote against the fixed code: %v", err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/sql-filters-by-service.trace.jsonl", res.Bundle, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	agentflowtest.Cassettes(t, dir, fixed, agentflowtest.Verify("tool:*"))
+
+	// Reverting the fix fails the cassette (as Cassette replays it).
+	cassetteOpts := replay.Options{SkipForkOverrides: true, Verify: []string{"tool:*"}}
+	if _, err := replay.RunBundle(ctx, buggy, bytes.NewReader(res.Bundle), cassetteOpts); !errors.As(err, &de) || de.Divergence.Path != "/metrics#0/sql#0" {
+		t.Fatalf("promoted cassette against the buggy code: %v", err)
+	}
+	// And a sample exported as is no longer passes for the buggy code.
+	var raw bytes.Buffer
+	if err := trace.Export(ctx, &raw, store, sample, trace.BundleOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replay.RunBundle(ctx, buggy, bytes.NewReader(raw.Bytes()), cassetteOpts); !errors.As(err, &de) {
+		t.Fatalf("raw sample as a cassette against the buggy code: %v", err)
+	}
+}

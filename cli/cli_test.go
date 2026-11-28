@@ -224,3 +224,42 @@ func TestImportAndHook(t *testing.T) {
 		t.Fatalf("missing file: %d", code)
 	}
 }
+
+// The regression loop in text mode: fork, compare the arms, promote once
+// the code has the fix.
+func TestForkDiffAndPromote(t *testing.T) {
+	h, id := setup(t)
+	code, out, _ := h.run("fork", id, "-path", "/sql#0", "-effect", "llm#0", "-system", "Query; filter.", "-samples", "2", "-baseline")
+	m := regexp.MustCompile(`compare:  tool diff -fork (\S+)`).FindStringSubmatch(out)
+	if code != cli.ExitOK || m == nil || !strings.Contains(out, "promote:  tool promote <passing sample>") {
+		t.Fatalf("fork: %d\n%s", code, out)
+	}
+	sample := regexp.MustCompile(`treatment sample 0  (\S+)  pass`).FindStringSubmatch(out)[1]
+
+	code, out, _ = h.run("diff", "-fork", m[1])
+	if code != cli.ExitOK || !strings.Contains(out, "a = baseline sample 0 (fail), b = treatment sample 0 (pass)") || !strings.Contains(out, "run /sql#0") {
+		t.Fatalf("diff -fork: %d\n%s", code, out)
+	}
+	if code, _, errs := h.run("diff", "-fork", m[1], id); code != cli.ExitUsage {
+		t.Fatalf("diff -fork with ids: %d %s", code, errs)
+	}
+
+	file := filepath.Join(t.TempDir(), "corpus", "filters.trace.jsonl")
+	code, out, _ = h.run("promote", sample, "-o", file)
+	if code != cli.ExitDiverged || !strings.Contains(out, "not promoted") || !strings.Contains(out, "DIVERGED in /sql#0 at llm#0") {
+		t.Fatalf("promote before the fix: %d\n%s", code, out)
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Fatal("a refused promotion wrote the file")
+	}
+	fixed := *h
+	fixed.cfg.Entrypoints = []agentflow.Entrypoint{team(t, "Query; filter.")}
+	code, out, _ = fixed.run("promote", sample, "-o", file)
+	if code != cli.ExitOK || !strings.Contains(out, "promoted") || !strings.Contains(out, "nothing was verified") {
+		t.Fatalf("promote: %d\n%s", code, out)
+	}
+	agentflowtest.Cassettes(t, filepath.Dir(file), team(t, "Query; filter."))
+	if code, _, _ := h.run("promote", id, "-o", file); code != cli.ExitError {
+		t.Fatalf("promote a live trace: %d", code)
+	}
+}

@@ -21,26 +21,27 @@ type DiffOptions struct {
 
 // TreeDiff compares two traces run by run.
 type TreeDiff struct {
-	A, B string
-	Runs []RunDiff // in path order; only runs that differ
+	A    string    `json:"a"`
+	B    string    `json:"b"`
+	Runs []RunDiff `json:"runs"` // in path order; only runs that differ
 }
 
 // RunDiff is how one run differs between two traces.
 type RunDiff struct {
-	Path string
+	Path string `json:"path"`
 	// OnlyIn is "a" or "b" for a run present in one trace only.
-	OnlyIn  string
-	Entries []EntryDiff
+	OnlyIn  string      `json:"only_in,omitempty"`
+	Entries []EntryDiff `json:"entries"`
 }
 
 // EntryDiff is one difference within a run.
 type EntryDiff struct {
 	// Effect is the normalized label ("tool@0.1" for the second tool call
 	// requested at step 0), or "run" for the run's status and output.
-	Effect string
+	Effect string `json:"effect"`
 	// What differs: "request", "outcome", "only_in_a", "only_in_b", "output".
-	What  string
-	Diffs []replay.FieldDiff
+	What  string             `json:"what"`
+	Diffs []replay.FieldDiff `json:"diffs"`
 }
 
 // Identical reports whether no differences were found.

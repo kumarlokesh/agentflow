@@ -34,6 +34,7 @@ agentflow records every model call, tool call, and side effect in a trace. You c
 | Multi-agent run trees: delegation, workflows, parallel children; team replay | Working |
 | Fork with overrides, team-aware spreading, samples, baseline arm and pass rates | Working |
 | Recording Claude Code sessions (sub-agents as child runs), live through hooks | Working |
+| CI: `-json` reports on every inspection and replay command, promoting a fork sample to a cassette, cassette directories | Working |
 
 ## Try it
 
@@ -117,6 +118,25 @@ go run ./examples/team-live fork <trace-id> -path /metrics#0/sql#0 -effect llm#0
 go run ./examples/team-live diff <baseline-sample> <treatment-sample>
 ```
 
+Once a fork shows that a fix works, keep it fixed. Compare the arms, change the code, then promote a passing sample into a cassette:
+
+```bash
+go run ./examples/team diff -fork <group>        # a failing sample against a passing one
+go run ./examples/team promote <sample> -o testdata/agentflow/sql-filters-by-service.trace.jsonl
+```
+
+```
+not promoted: the current code doesn't reproduce sample 01a223e7-e304 yet.
+Without the fork's overrides, the replay differs here; make the code do what the fork did:
+
+DIVERGED in /metrics#0/sql#0 at llm#0 (step 0) — request_mismatch
+  system[0].text changed:
+    - …chema: latency(minute TEXT 'HH:MM' UTC, service TEXT, p99_ms INTEGER), one row per service per minute. Always filter by …
+    + …chema: latency(minute TEXT 'HH:MM' UTC, p99_ms INTEGER), the site-wide p99 latency per minute.
+```
+
+`promote` replays the sample against your current code without the fork's overrides, so it succeeds only once the code contains the fix. The file it writes is that replay: as a cassette, it passes with the fix and fails if the fix is reverted. (A fork sample exported as is would pass either way, because the fork's overrides would supply the fix.) Run `promote` again with the fixed code (here, `-sql-instructions "$(go run ./examples/team -print-fix)"`), and it writes the file.
+
 Other examples that call real providers are in `examples/anthropic-agent`, `examples/openai-agent`, `examples/mcp-agent`, and `examples/otel-agent`.
 
 ## In code
@@ -144,6 +164,14 @@ func TestCalculator(t *testing.T) {
         // Also run read-only tools and context providers, and compare their
         // results with the recording, to catch changes inside them.
         agentflowtest.Verify("tool:*", "effect:context.*"))
+}
+```
+
+A directory of cassettes runs as one test, one subtest per file. Promoted cassettes go there:
+
+```go
+func TestRegressions(t *testing.T) {
+    agentflowtest.Cassettes(t, "testdata/agentflow", newTriage(), agentflowtest.Verify("tool:*"))
 }
 ```
 
@@ -186,6 +214,19 @@ res, err := replay.Fork(ctx, triage, store, traceID, replay.ForkOptions{
     },
 })
 fmt.Println(res) // pass rates with 95% intervals, reuse per arm
+```
+
+## In CI
+
+Every inspection and replay command takes `-json` and prints one JSON document, with the same exit codes: 0 ok, 1 error, 2 usage, 3 diverged (a replay that diverged, a fork whose treatment had failing samples, a refused promotion). The documents are specified in [`docs/spec/reports-v1.md`](docs/spec/reports-v1.md), with a JSON Schema.
+
+- **Gate on cassettes.** `go test ./...` replays every cassette strictly: no model calls, no API key.
+- **Say where a change diverged.** In your own binary (`cli.Main` with your agents), `replay <trace-id> -json` exits 3 on a divergence, and `divergences[0]` has the run path, the effect and the field diffs for a PR comment.
+- **Track a fix on live models.** A scheduled job with a key runs `fork … -samples 10 -baseline -json` and records `treatment.pass_rate` with its interval (`low95`, `high95`).
+
+```bash
+mytool replay "$TRACE" -json > replay.json || code=$?
+if [ "${code:-0}" = 3 ]; then jq -r '.divergences[0] | "\(.path) \(.effect): \(.kind)"' replay.json; fi
 ```
 
 ## Recording Claude Code sessions

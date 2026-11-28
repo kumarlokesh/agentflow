@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -19,7 +20,8 @@ func (c *env) runs(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("runs", flag.ContinueOnError)
 	all := fs.Bool("all", false, "include replay and fork traces")
 	n := fs.Int("n", 20, "maximum traces to list")
-	if _, err := parse(fs, args, 0, "runs [-all] [-n N]"); err != nil {
+	c.jsonFlag(fs)
+	if _, err := parse(fs, args, 0, "runs [-all] [-n N] [-json]"); err != nil {
 		return err
 	}
 	s, err := c.open()
@@ -36,6 +38,14 @@ func (c *env) runs(ctx context.Context, args []string) error {
 			return err
 		}
 		runs = append(runs, info)
+	}
+	if c.json {
+		doc := runsReport{envelope: newEnvelope("runs"), Traces: []runsEntry{}}
+		for _, r := range runs {
+			doc.Traces = append(doc.Traces, runsEntry{TraceID: r.TraceID, Agent: r.Agent, Status: r.Status,
+				Origin: r.Origin, Started: r.Started, Finished: timePtr(r.Finished)})
+		}
+		return c.emit(doc)
 	}
 	if len(runs) == 0 {
 		_, err := fmt.Fprintln(c.out, "No traces found.")
@@ -63,8 +73,9 @@ func (c *env) runs(ctx context.Context, args []string) error {
 func (c *env) show(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("show", flag.ContinueOnError)
 	events := fs.Bool("events", false, "list every event instead of the run tree")
-	only := fs.String("run", "", "with -events, only the run at this path")
-	pos, err := parse(fs, args, 1, "show <id> [-events] [-run path]")
+	only := fs.String("run", "", "only the run at this path (with -events or -json)")
+	c.jsonFlag(fs)
+	pos, err := parse(fs, args, 1, "show <id> [-events] [-run path] [-json]")
 	if err != nil {
 		return err
 	}
@@ -75,6 +86,9 @@ func (c *env) show(ctx context.Context, args []string) error {
 	t, err := inspect.Load(ctx, s, traceID)
 	if err != nil {
 		return err
+	}
+	if c.json {
+		return c.showJSON(t, *only, *events)
 	}
 	if !*events {
 		return inspect.RenderTree(c.out, t)
@@ -101,30 +115,67 @@ func (c *env) show(ctx context.Context, args []string) error {
 func (c *env) diff(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
 	exact := fs.Bool("exact", false, "compare call IDs, reasoning, provider extensions and usage too")
-	pos, err := parse(fs, args, 2, "diff <id-a> <id-b> [-exact]")
-	if err != nil {
+	group := fs.String("fork", "", "compare the first failing and first passing samples of this fork group")
+	c.jsonFlag(fs)
+	synopsis := "diff <id-a> <id-b> [-exact] [-json]  or  diff -fork <group> [-exact] [-json]"
+	var a, b string
+	var s trace.Store
+	var fk *diffFork
+	if pos, err := parse(fs, args, -1, synopsis); err != nil {
 		return err
-	}
-	s, a, err := c.resolve(ctx, pos[0])
-	if err != nil {
-		return err
-	}
-	_, b, err := c.resolve(ctx, pos[1])
-	if err != nil {
-		return err
+	} else if *group != "" {
+		if len(pos) != 0 {
+			return usageErr("usage: %s", synopsis)
+		}
+		if s, a, b, fk, err = c.forkPair(ctx, *group); err != nil {
+			return err
+		}
+		if fk.Note != "" {
+			if c.json {
+				return c.emit(diffReport{envelope: newEnvelope("diff"), Identical: true, Runs: []inspect.RunDiff{}, Fork: fk})
+			}
+			_, err := fmt.Fprintln(c.out, fk.Note)
+			return err
+		}
+	} else {
+		if len(pos) != 2 {
+			return usageErr("usage: %s", synopsis)
+		}
+		if s, a, err = c.resolve(ctx, pos[0]); err != nil {
+			return err
+		}
+		if _, b, err = c.resolve(ctx, pos[1]); err != nil {
+			return err
+		}
 	}
 	d, err := inspect.Diff(ctx, s, a, b, inspect.DiffOptions{Exact: *exact})
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(c.out, d.String())
-	return err
+	if c.json {
+		return c.emit(diffReport{envelope: newEnvelope("diff"), A: a, B: b, Identical: d.Identical(), Runs: treeDiffRuns(d.Runs), Fork: fk})
+	}
+	p := &printer{w: c.out}
+	if fk != nil {
+		p.printf("fork %s: a = %s sample %d (%s), b = %s sample %d (%s)\n", shortID(fk.Group),
+			fk.A.Arm, fk.A.Sample, passFail(fk.A.Pass), fk.B.Arm, fk.B.Sample, passFail(fk.B.Pass))
+	}
+	p.printf("%s\n", d.String())
+	return p.err
+}
+
+func passFail(pass bool) string {
+	if pass {
+		return "pass"
+	}
+	return "fail"
 }
 
 func (c *env) blame(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("blame", flag.ContinueOnError)
 	at := fs.String("at", "", "the symptom: a run path, or <path>@<seq> (default: the root's failure)")
-	pos, err := parse(fs, args, 1, "blame <id> [-at path[@seq]]")
+	c.jsonFlag(fs)
+	pos, err := parse(fs, args, 1, "blame <id> [-at path[@seq]] [-json]")
 	if err != nil {
 		return err
 	}
@@ -140,8 +191,47 @@ func (c *env) blame(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if c.json {
+		return c.emit(blameReport{envelope: newEnvelope("blame"), TraceID: traceID, BlameResult: blameResult(b)})
+	}
 	_, err = fmt.Fprintln(c.out, b.String())
 	return err
+}
+
+func (c *env) showJSON(t *inspect.Trace, only string, events bool) error {
+	doc := showReport{envelope: newEnvelope("show"), TraceID: t.ID, Origin: t.Origin, Runs: []showRun{}, Anomalies: nonNil(t.Anomalies)}
+	for _, r := range t.Runs {
+		if only != "" && r.Path != only {
+			continue
+		}
+		sr := showRun{Path: r.Path, RunID: r.RunID, Kind: r.Kind, Agent: r.Agent, Status: r.Status, Error: r.Error,
+			Steps: r.Steps, Usage: r.Usage, Started: r.Started, Finished: timePtr(r.Finished),
+			Expectations: nonNil(r.Expectations), Effects: []showEffect{}}
+		if r.ParentPath != "" {
+			parent := r.ParentPath
+			sr.Parent = &parent
+		}
+		for _, e := range r.Effects {
+			sr.Effects = append(sr.Effects, showEffect{Label: e.Label, Kind: e.Kind, Name: e.Name, Parent: e.Parent, Step: e.Step,
+				Seq: e.Seq, Done: e.Done, Child: e.Child, Failure: e.Failure, IsError: e.IsError,
+				Intercepted: e.Intercepted, Override: e.Override, Replayed: e.Replayed})
+		}
+		if events {
+			sr.Events = []json.RawMessage{}
+			for _, e := range r.Events {
+				line, err := trace.EncodeEvent(e, trace.EncodeOptions{})
+				if err != nil {
+					return err
+				}
+				sr.Events = append(sr.Events, line)
+			}
+		}
+		doc.Runs = append(doc.Runs, sr)
+	}
+	if only != "" && len(doc.Runs) == 0 {
+		return fmt.Errorf("no run at %s", only)
+	}
+	return c.emit(doc)
 }
 
 func (c *env) export(ctx context.Context, args []string) error {
@@ -278,4 +368,104 @@ func shortID(id string) string {
 		return id[:13]
 	}
 	return id
+}
+
+// forkPair finds the fork group that id names (a unique prefix or suffix)
+// and picks the samples diff -fork compares: a is the first failing
+// baseline sample (or, without one, the first failing treatment sample),
+// b the first passing treatment sample. A sample passes as the default
+// fork verdict judges: it completed and no expectation failed. If there is
+// no such pair, the returned diffFork has a Note and no traces.
+func (c *env) forkPair(ctx context.Context, id string) (trace.Store, string, string, *diffFork, error) {
+	s, err := c.open()
+	if err != nil {
+		return nil, "", "", nil, err
+	}
+	if len(id) < 6 {
+		return nil, "", "", nil, usageErr("fork group %q is too short (use at least 6 characters)", id)
+	}
+	type sample struct {
+		traceID, arm string
+		index        int
+	}
+	groups := map[string][]sample{}
+	for r, err := range s.Runs(ctx, trace.RunFilter{RootsOnly: true, Origins: []trace.OriginKind{trace.OriginFork}}) {
+		if err != nil {
+			return nil, "", "", nil, err
+		}
+		o := r.Origin
+		if o == nil || o.Group == "" || o.Sample == nil {
+			continue
+		}
+		if strings.HasPrefix(o.Group, id) || strings.HasSuffix(o.Group, id) {
+			groups[o.Group] = append(groups[o.Group], sample{r.TraceID, o.Arm, *o.Sample})
+		}
+	}
+	if len(groups) != 1 {
+		if len(groups) == 0 {
+			return nil, "", "", nil, fmt.Errorf("no fork group matches %q", id)
+		}
+		var ids []string
+		for g := range groups {
+			ids = append(ids, g)
+		}
+		sort.Strings(ids)
+		return nil, "", "", nil, fmt.Errorf("%q is ambiguous; it matches fork groups:\n  %s", id, strings.Join(ids, "\n  "))
+	}
+	var group string
+	var samples []sample
+	for g, ss := range groups {
+		group, samples = g, ss
+	}
+	sort.Slice(samples, func(i, j int) bool {
+		if samples[i].arm != samples[j].arm {
+			return samples[i].arm == "treatment"
+		}
+		return samples[i].index < samples[j].index
+	})
+	fk := &diffFork{Group: group}
+	var failingBaseline, failingTreatment *sampleRef
+	var aID, bID, ftID string
+	for _, smp := range samples {
+		t, err := inspect.Load(ctx, s, smp.traceID)
+		if err != nil {
+			return nil, "", "", nil, err
+		}
+		ref := &sampleRef{Arm: smp.arm, Sample: smp.index, Pass: passes(t)}
+		switch {
+		case ref.Pass && smp.arm == "treatment" && fk.B == nil:
+			fk.B, bID = ref, smp.traceID
+		case !ref.Pass && smp.arm == "baseline" && failingBaseline == nil:
+			failingBaseline, aID = ref, smp.traceID
+		case !ref.Pass && smp.arm == "treatment" && failingTreatment == nil:
+			failingTreatment, ftID = ref, smp.traceID
+		}
+	}
+	fk.A = failingBaseline
+	if fk.A == nil {
+		fk.A, aID = failingTreatment, ftID
+	}
+	switch {
+	case fk.B == nil:
+		fk.A, fk.B, fk.Note = nil, nil, "no treatment sample passed: nothing to compare a failure with"
+	case fk.A == nil:
+		fk.A, fk.B, fk.Note = nil, nil, "every sample passed: nothing to compare"
+	}
+	return s, aID, bID, fk, nil
+}
+
+// passes is the default fork verdict, judged on a recorded sample: the
+// root completed and no expectation failed.
+func passes(t *inspect.Trace) bool {
+	if t.Root == nil || t.Root.Status != trace.StatusCompleted {
+		return false
+	}
+	for _, r := range t.Runs {
+		for _, x := range r.Expectations {
+			if !x.Pass {
+				return false
+			}
+		}
+	}
+	return true
 }

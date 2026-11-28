@@ -1,0 +1,1085 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kumarlokesh/agentflow/docs/spec/reports-v1.schema.json",
+  "title": "agentflow CLI reports, version 1",
+  "description": "One document printed by an agentflow command with -json. See reports-v1.md.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/runs"
+    },
+    {
+      "$ref": "#/$defs/show"
+    },
+    {
+      "$ref": "#/$defs/diff"
+    },
+    {
+      "$ref": "#/$defs/blame"
+    },
+    {
+      "$ref": "#/$defs/replay"
+    },
+    {
+      "$ref": "#/$defs/fork"
+    },
+    {
+      "$ref": "#/$defs/promote"
+    },
+    {
+      "$ref": "#/$defs/error"
+    }
+  ],
+  "$defs": {
+    "run_status": {
+      "enum": [
+        "completed",
+        "failed",
+        "cancelled",
+        "max_steps",
+        "diverged",
+        "incomplete"
+      ]
+    },
+    "anomaly": {
+      "type": "object",
+      "required": [
+        "kind",
+        "path",
+        "seq",
+        "time",
+        "summary"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "failure",
+            "denial",
+            "error_result",
+            "divergence",
+            "expectation",
+            "run_failed"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "effect": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "field_diff": {
+      "type": "object",
+      "required": [
+        "path",
+        "op"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "added",
+            "removed",
+            "changed"
+          ]
+        },
+        "recorded": {},
+        "current": {},
+        "text_diff": {
+          "type": "string"
+        }
+      }
+    },
+    "divergence": {
+      "type": "object",
+      "required": [
+        "kind",
+        "path",
+        "effect",
+        "step",
+        "seq",
+        "source_seq",
+        "diffs",
+        "summary"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "request_mismatch",
+            "unexpected_effect",
+            "missing_effect",
+            "output_mismatch",
+            "outcome_mismatch"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "effect": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "diffs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field_diff"
+          }
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "required": [
+        "pass"
+      ],
+      "properties": {
+        "pass": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "point": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "effect": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "tool_ref": {
+      "type": "object",
+      "required": [
+        "path",
+        "effect",
+        "tool"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "effect": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      }
+    },
+    "sample_ref": {
+      "type": "object",
+      "required": [
+        "arm",
+        "sample",
+        "pass"
+      ],
+      "properties": {
+        "arm": {
+          "enum": [
+            "treatment",
+            "baseline"
+          ]
+        },
+        "sample": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pass": {
+          "type": "boolean"
+        }
+      }
+    },
+    "hop": {
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "effect",
+        "kind"
+      ],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "effect": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "joined",
+            "task",
+            "shared_state"
+          ]
+        }
+      }
+    },
+    "cause": {
+      "type": "object",
+      "required": [
+        "anomaly",
+        "chain"
+      ],
+      "properties": {
+        "anomaly": {
+          "$ref": "#/$defs/anomaly"
+        },
+        "chain": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hop"
+          }
+        },
+        "shared_state": {
+          "type": "string"
+        }
+      }
+    },
+    "show_effect": {
+      "type": "object",
+      "required": [
+        "label",
+        "kind",
+        "name",
+        "step",
+        "seq",
+        "done"
+      ],
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "llm",
+            "tool",
+            "effect",
+            "spawn"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "child": {
+          "type": "string"
+        },
+        "failure": {
+          "$ref": "https://github.com/kumarlokesh/agentflow/docs/spec/trace-v1.schema.json#/$defs/error"
+        },
+        "is_error": {
+          "type": "boolean"
+        },
+        "intercepted": {
+          "type": "boolean"
+        },
+        "override": {
+          "type": "boolean"
+        },
+        "replayed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "show_run": {
+      "type": "object",
+      "required": [
+        "path",
+        "parent",
+        "run_id",
+        "kind",
+        "agent",
+        "status",
+        "error",
+        "steps",
+        "usage",
+        "started",
+        "finished",
+        "expectations",
+        "effects"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "agent",
+            "workflow"
+          ]
+        },
+        "agent": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/run_status"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "https://github.com/kumarlokesh/agentflow/docs/spec/trace-v1.schema.json#/$defs/error"
+            }
+          ]
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "usage": {
+          "$ref": "https://github.com/kumarlokesh/agentflow/docs/spec/trace-v1.schema.json#/$defs/usage"
+        },
+        "started": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finished": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "format": "date-time"
+            }
+          ]
+        },
+        "expectations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "seq",
+              "name",
+              "pass"
+            ],
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string"
+              },
+              "pass": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/show_effect"
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "https://github.com/kumarlokesh/agentflow/docs/spec/trace-v1.schema.json#/$defs/event"
+          }
+        }
+      }
+    },
+    "fork_sample": {
+      "type": "object",
+      "required": [
+        "index",
+        "trace_id",
+        "verdict",
+        "reuse",
+        "divergences",
+        "assumptions",
+        "side_effects"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "trace_id": {
+          "type": "string"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/verdict"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "reuse": {
+          "type": "object",
+          "required": [
+            "runs_replayed",
+            "runs_live",
+            "runs_new",
+            "effects_replayed",
+            "effects_live",
+            "tokens_saved"
+          ],
+          "properties": {
+            "runs_replayed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "runs_live": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "runs_new": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "effects_replayed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "effects_live": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tokens_saved": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "divergences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/divergence"
+          }
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tool_ref"
+          }
+        },
+        "side_effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tool_ref"
+          }
+        }
+      }
+    },
+    "fork_arm": {
+      "type": "object",
+      "required": [
+        "name",
+        "passed",
+        "failed",
+        "errored",
+        "pass_rate",
+        "low95",
+        "high95",
+        "samples"
+      ],
+      "properties": {
+        "name": {
+          "enum": [
+            "treatment",
+            "baseline"
+          ]
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "errored": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pass_rate": {
+          "type": "number"
+        },
+        "low95": {
+          "type": "number"
+        },
+        "high95": {
+          "type": "number"
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fork_sample"
+          }
+        }
+      }
+    },
+    "runs": {
+      "type": "object",
+      "required": [
+        "report",
+        "v",
+        "traces"
+      ],
+      "properties": {
+        "report": {
+          "const": "agentflow.runs"
+        },
+        "v": {
+          "const": 1
+        },
+        "traces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "trace_id",
+              "agent",
+              "status",
+              "origin",
+              "started",
+              "finished"
+            ],
+            "properties": {
+              "trace_id": {
+                "type": "string"
+              },
+              "agent": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/run_status"
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "https://github.com/kumarlokesh/agentflow/docs/spec/trace-v1.schema.json#/$defs/origin"
+                  }
+                ]
+              },
+              "started": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "finished": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "show": {
+      "type": "object",
+      "required": [
+        "report",
+        "v",
+        "trace_id",
+        "origin",
+        "runs",
+        "anomalies"
+      ],
+      "properties": {
+        "report": {
+          "const": "agentflow.show"
+        },
+        "v": {
+          "const": 1
+        },
+        "trace_id": {
+          "type": "string"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "https://github.com/kumarlokesh/agentflow/docs/spec/trace-v1.schema.json#/$defs/origin"
+            }
+          ]
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/show_run"
+          }
+        },
+        "anomalies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/anomaly"
+          }
+        }
+      }
+    },
+    "diff": {
+      "type": "object",
+      "required": [
+        "report",
+        "v",
+        "a",
+        "b",
+        "identical",
+        "runs"
+      ],
+      "properties": {
+        "report": {
+          "const": "agentflow.diff"
+        },
+        "v": {
+          "const": 1
+        },
+        "a": {
+          "type": "string"
+        },
+        "b": {
+          "type": "string"
+        },
+        "identical": {
+          "type": "boolean"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "entries"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "only_in": {
+                "enum": [
+                  "a",
+                  "b"
+                ]
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "effect",
+                    "what",
+                    "diffs"
+                  ],
+                  "properties": {
+                    "effect": {
+                      "type": "string"
+                    },
+                    "what": {
+                      "enum": [
+                        "request",
+                        "outcome",
+                        "only_in_a",
+                        "only_in_b",
+                        "output"
+                      ]
+                    },
+                    "diffs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/field_diff"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "fork": {
+          "type": "object",
+          "required": [
+            "group",
+            "a",
+            "b"
+          ],
+          "properties": {
+            "group": {
+              "type": "string"
+            },
+            "a": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/sample_ref"
+                }
+              ]
+            },
+            "b": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/sample_ref"
+                }
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "blame": {
+      "type": "object",
+      "required": [
+        "report",
+        "v",
+        "trace_id",
+        "symptom",
+        "root_causes",
+        "consequences",
+        "anomalies"
+      ],
+      "properties": {
+        "report": {
+          "const": "agentflow.blame"
+        },
+        "v": {
+          "const": 1
+        },
+        "trace_id": {
+          "type": "string"
+        },
+        "symptom": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/anomaly"
+            }
+          ]
+        },
+        "root_causes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cause"
+          }
+        },
+        "consequences": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "anomalies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/anomaly"
+          }
+        }
+      }
+    },
+    "replay": {
+      "type": "object",
+      "required": [
+        "report",
+        "v",
+        "source_trace_id",
+        "trace_id",
+        "status",
+        "divergences",
+        "verified",
+        "unverified"
+      ],
+      "properties": {
+        "report": {
+          "const": "agentflow.replay"
+        },
+        "v": {
+          "const": 1
+        },
+        "source_trace_id": {
+          "type": "string"
+        },
+        "trace_id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "identical",
+            "diverged"
+          ]
+        },
+        "divergences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/divergence"
+          }
+        },
+        "verified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unverified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "fork": {
+      "type": "object",
+      "required": [
+        "report",
+        "v",
+        "group",
+        "source_trace_id",
+        "at",
+        "actual_at",
+        "overrides",
+        "treatment",
+        "baseline"
+      ],
+      "properties": {
+        "report": {
+          "const": "agentflow.fork"
+        },
+        "v": {
+          "const": 1
+        },
+        "group": {
+          "type": "string"
+        },
+        "source_trace_id": {
+          "type": "string"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/point"
+            }
+          ]
+        },
+        "actual_at": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/point"
+            }
+          ]
+        },
+        "overrides": {
+          "type": "array"
+        },
+        "treatment": {
+          "$ref": "#/$defs/fork_arm"
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/fork_arm"
+            }
+          ]
+        }
+      }
+    },
+    "promote": {
+      "type": "object",
+      "required": [
+        "report",
+        "v",
+        "sample_trace_id",
+        "promoted",
+        "divergences",
+        "verdict",
+        "verified",
+        "unverified",
+        "cassette_options"
+      ],
+      "properties": {
+        "report": {
+          "const": "agentflow.promote"
+        },
+        "v": {
+          "const": 1
+        },
+        "sample_trace_id": {
+          "type": "string"
+        },
+        "promoted": {
+          "type": "boolean"
+        },
+        "output": {
+          "type": "string"
+        },
+        "cassette_trace_id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "identical",
+            "diverged"
+          ]
+        },
+        "divergences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/divergence"
+          }
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/verdict"
+            }
+          ]
+        },
+        "verified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unverified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cassette_options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "report",
+        "v",
+        "exit",
+        "error"
+      ],
+      "properties": {
+        "report": {
+          "const": "agentflow.error"
+        },
+        "v": {
+          "const": 1
+        },
+        "exit": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

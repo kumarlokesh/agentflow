@@ -23,6 +23,12 @@
 //	go run ./examples/team fork <trace-id> -path /metrics#0/sql#0 -effect llm#0 \
 //	    -system "$(go run ./examples/team -print-fix)" -samples 3 -baseline
 //
+//	# Compare a failing sample with a passing one, then keep the fix: promote
+//	# a passing sample to a cassette once the code has it
+//	go run ./examples/team diff -fork <group>
+//	go run ./examples/team -sql-instructions "$(go run ./examples/team -print-fix)" \
+//	    promote <sample> -o testdata/agentflow/sql-filters-by-service.trace.jsonl
+//
 // Every command but the first is cli.Main's: this program is the agentflow
 // CLI plus replay and fork for its own team.
 package main

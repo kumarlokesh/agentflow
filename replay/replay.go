@@ -67,17 +67,17 @@ const (
 
 // Divergence is one point where the new run differs from the recording.
 type Divergence struct {
-	Kind DivergenceKind
+	Kind DivergenceKind `json:"kind"`
 	// Path is the run path where it occurred ("/" for a single agent).
-	Path string
+	Path string `json:"path"`
 	// Effect labels the effect: "llm#2", "tool:calculator(toolu_01)",
 	// "effect:context.memory#0".
-	Effect    string
-	Step      int
-	Seq       uint64 // in the new trace (0 if not applicable)
-	SourceSeq uint64 // in the source trace (0 if not applicable)
-	Diffs     []FieldDiff
-	Summary   string
+	Effect    string      `json:"effect"`
+	Step      int         `json:"step"`
+	Seq       uint64      `json:"seq"`        // in the new trace (0 if not applicable)
+	SourceSeq uint64      `json:"source_seq"` // in the source trace (0 if not applicable)
+	Diffs     []FieldDiff `json:"diffs"`
+	Summary   string      `json:"summary"`
 }
 
 // ErrExternalTrace is returned by Run and Fork for a trace recorded by
@@ -127,6 +127,11 @@ type Options struct {
 	Interceptors []agentflow.Interceptor
 	// Dest receives the replay's trace. Defaults to the source store.
 	Dest trace.Store
+	// SkipForkOverrides replays a fork sample (or a trace descended from
+	// one) without re-applying the fork's overrides, so the current code
+	// alone must reproduce it. By default they are re-applied, so that a
+	// sample replays identically against the code it was forked from.
+	SkipForkOverrides bool
 }
 
 // Status summarizes a replay.
@@ -165,9 +170,12 @@ type Result struct {
 // parent whose child diverged stops at its next effect. The report is
 // therefore the same whatever order concurrent children ran in.
 func Run(ctx context.Context, e agentflow.Entrypoint, src trace.Store, traceID string, opts Options) (*Result, error) {
-	patches, err := lineagePatches(ctx, src, traceID)
-	if err != nil {
-		return nil, err
+	var patches map[string]map[string]*agentflow.Patch
+	if !opts.SkipForkOverrides {
+		var err error
+		if patches, err = lineagePatches(ctx, src, traceID); err != nil {
+			return nil, err
+		}
 	}
 	res, _, err := runTree(ctx, e, src, traceID, opts, patches, nil)
 	return res, err

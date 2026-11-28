@@ -25,12 +25,12 @@ type FieldDiff struct {
 	// Path names the field with semantic keys, e.g. "system[0].text",
 	// "tools{calculator}.input_schema.properties.x",
 	// "messages[3].blocks[0].content[0].text".
-	Path     string
-	Op       DiffOp
-	Recorded json.RawMessage // absent for OpAdded
-	Current  json.RawMessage // absent for OpRemoved
+	Path     string          `json:"path"`
+	Op       DiffOp          `json:"op"`
+	Recorded json.RawMessage `json:"recorded,omitempty"` // absent for OpAdded
+	Current  json.RawMessage `json:"current,omitempty"`  // absent for OpRemoved
 	// TextDiff is a line diff when both sides are long or multi-line strings.
-	TextDiff string
+	TextDiff string `json:"text_diff,omitempty"`
 }
 
 // DiffJSON compares two JSON documents field by field, with the rules replay

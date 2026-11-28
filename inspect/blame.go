@@ -12,37 +12,38 @@ import (
 // else explains, and how each reached it.
 type BlameResult struct {
 	// Symptom is what is explained; nil if nothing in the trace failed.
-	Symptom *Anomaly
+	Symptom *Anomaly `json:"symptom"`
 	// RootCauses are anomalies upstream of the symptom with no anomaly
 	// upstream of them, in time order. Empty if the symptom has no
 	// recorded anomaly upstream (it originates in its own run).
-	RootCauses []Cause
+	RootCauses []Cause `json:"root_causes"`
 	// Consequences counts the other anomalies upstream of the symptom:
 	// effects of the root causes.
-	Consequences int
+	Consequences int `json:"consequences"`
 	// Anomalies are all of the trace's anomalies (for a trace where
 	// nothing failed).
-	Anomalies []*Anomaly
+	Anomalies []*Anomaly `json:"anomalies"`
 }
 
 // Cause is a root cause and the runs that carried it to the symptom.
 type Cause struct {
-	Anomaly *Anomaly
-	Chain   []Hop
+	Anomaly *Anomaly `json:"anomaly"`
+	Chain   []Hop    `json:"chain"`
 	// SharedState names the resource when the link to the symptom goes
 	// through declared shared-state accesses, ordered by recorded times (a
 	// heuristic: the format defines no order across runs).
-	SharedState string
+	SharedState string `json:"shared_state,omitempty"`
 }
 
 // Hop is one step of a cause's way to the symptom.
 type Hop struct {
-	From, To string
+	From string `json:"from"`
+	To   string `json:"to"`
 	// Effect carried it: the run.joined of a child (going up), the
 	// run.spawned of a child (its task, going down), or the shared-state
 	// write and read.
-	Effect string
-	Kind   HopKind
+	Effect string  `json:"effect"`
+	Kind   HopKind `json:"kind"`
 }
 
 // HopKind says how a hop carries a cause.

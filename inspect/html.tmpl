@@ -140,7 +140,7 @@ details summary { cursor: pointer; color: var(--accent); }
       link.addEventListener("click", function (ev) { ev.preventDefault(); select(a.path, a.seq); });
       var ol = el("ol");
       (c.chain || []).forEach(function (h) {
-        ol.appendChild(el("li", { text: h.From + " → " + h.To + (h.Kind === "joined" ? " at " : h.Kind === "task" ? " via " : ": ") + h.Effect + (h.Kind === "shared_state" ? " (shared state; by recorded time)" : "") }));
+        ol.appendChild(el("li", { text: h.from + " → " + h.to + (h.kind === "joined" ? " at " : h.kind === "task" ? " via " : ": ") + h.effect + (h.kind === "shared_state" ? " (shared state; by recorded time)" : "") }));
       });
       p.appendChild(el("div", { cls: "cause" }, ["Root cause " + (i + 1) + ": ", link, " — " + a.kind + ": " + a.summary, ol]));
     });

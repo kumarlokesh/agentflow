@@ -18,16 +18,12 @@ var page = template.Must(template.New("trace").Parse(htmlTemplate))
 // lossless format.
 const maxHTMLString = 64 << 10
 
+// htmlBlame is the blame result without the anomaly list, which the page
+// has from the trace.
 type htmlBlame struct {
-	Symptom      *Anomaly    `json:"symptom"`
-	RootCauses   []htmlCause `json:"root_causes"`
-	Consequences int         `json:"consequences"`
-}
-
-type htmlCause struct {
-	Anomaly     *Anomaly `json:"anomaly"`
-	Chain       []Hop    `json:"chain"`
-	SharedState string   `json:"shared_state,omitempty"`
+	Symptom      *Anomaly `json:"symptom"`
+	RootCauses   []Cause  `json:"root_causes"`
+	Consequences int      `json:"consequences"`
 }
 
 // WriteHTML writes a self-contained HTML page for browsing the trace: the
@@ -36,11 +32,7 @@ type htmlCause struct {
 func WriteHTML(w io.Writer, t *Trace, b *BlameResult) error {
 	payload := map[string]any{"trace": t}
 	if b != nil && b.Symptom != nil {
-		hb := htmlBlame{Symptom: b.Symptom, Consequences: b.Consequences}
-		for _, c := range b.RootCauses {
-			hb.RootCauses = append(hb.RootCauses, htmlCause(c))
-		}
-		payload["blame"] = hb
+		payload["blame"] = htmlBlame{Symptom: b.Symptom, RootCauses: b.RootCauses, Consequences: b.Consequences}
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

@@ -41,14 +41,14 @@ func (e *EarlyDivergenceError) Unwrap() error { return ErrDivergedBeforeForkPoin
 // Point addresses an effect in a source trace: the fork point.
 type Point struct {
 	// Path is the run's path; "" means the root, "/".
-	Path string
+	Path string `json:"path"`
 	// Effect is the effect's label or replay key: "llm#2", "tool:toolu_01"
 	// or "tool:search(toolu_01)", "effect:clock.now#0", "spawn:/sql#0", or
 	// a nested one, "tool:toolu_01/effect:x#0".
-	Effect string
+	Effect string `json:"effect,omitempty"`
 	// Seq, instead of Effect, is the source seq of the effect's start
 	// event.
-	Seq *uint64
+	Seq *uint64 `json:"seq,omitempty"`
 }
 
 func (p Point) String() string {
@@ -76,8 +76,8 @@ const (
 
 // Verdict is a fork sample's pass/fail judgment.
 type Verdict struct {
-	Pass bool
-	Note string
+	Pass bool   `json:"pass"`
+	Note string `json:"note,omitempty"`
 }
 
 // ForkOptions configure Fork.
@@ -166,23 +166,30 @@ type Sample struct {
 type ReuseStats struct {
 	// Runs that replayed throughout, that went live, and that had no
 	// recording (new).
-	RunsReplayed, RunsLive, RunsNew int
+	RunsReplayed int `json:"runs_replayed"`
+	RunsLive     int `json:"runs_live"`
+	RunsNew      int `json:"runs_new"`
 	// Effects answered from the recording, and effects that ran live.
-	EffectsReplayed, EffectsLive int
+	EffectsReplayed int `json:"effects_replayed"`
+	EffectsLive     int `json:"effects_live"`
 	// TokensSaved is the recorded usage of the model calls answered from
 	// the recording.
-	TokensSaved int
+	TokensSaved int `json:"tokens_saved"`
 }
 
 // Assumption is a tool call answered from the recording although its
 // accesses are undeclared and a live tool may have changed shared state.
 type Assumption struct {
-	Path, Effect, Tool string
+	Path   string `json:"path"`
+	Effect string `json:"effect"`
+	Tool   string `json:"tool"`
 }
 
 // SideEffect is a tool not annotated ReadOnly that ran live in a sample.
 type SideEffect struct {
-	Path, Effect, Tool string
+	Path   string `json:"path"`
+	Effect string `json:"effect"`
+	Tool   string `json:"tool"`
 }
 
 // resolvedPoint is a fork point found in the source.

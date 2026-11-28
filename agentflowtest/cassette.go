@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kumarlokesh/agentflow"
@@ -42,6 +43,12 @@ func Verify(patterns ...string) CassetteOption {
 	return func(o *replay.Options) { o.Verify = append(o.Verify, patterns...) }
 }
 
+// Opaque answers these agents' runs from the recording instead of
+// re-running them (see replay.Options.Opaque).
+func Opaque(agents ...string) CassetteOption {
+	return func(o *replay.Options) { o.Opaque = append(o.Opaque, agents...) }
+}
+
 // Interceptors are installed on every run when the cassette is recorded and
 // when it is replayed (see agentflow.WithInterceptors and
 // replay.Options.Interceptors), e.g. a budget shared by a team.
@@ -54,6 +61,11 @@ func Interceptors(is ...agentflow.Interceptor) CassetteOption {
 // report. The replay never reaches real models, and reaches tools only when
 // they are selected with Verify.
 //
+// A cassette tests the code: overrides recorded in a fork sample's lineage
+// are not re-applied (see replay.Options.SkipForkOverrides), so a bundle
+// exported from a fork sample fails against code without the fork's fix.
+// Use replay.Promote to make a cassette from a fork sample.
+//
 // If the file doesn't exist and recording is enabled (-agentflow.record or
 // AGENTFLOW_RECORD=1), e runs live on task and the bundle is written. A
 // missing file without recording enabled fails the test, so CI never makes
@@ -61,7 +73,7 @@ func Interceptors(is ...agentflow.Interceptor) CassetteOption {
 func Cassette(t testing.TB, path string, e agentflow.Entrypoint, task string, opts ...CassetteOption) *agentflow.RunResult {
 	t.Helper()
 	ctx := context.Background()
-	var o replay.Options
+	o := replay.Options{SkipForkOverrides: true}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -107,4 +119,26 @@ func recordCassette(t testing.TB, ctx context.Context, path string, e agentflow.
 	}
 	t.Logf("cassette %s: recorded trace %s (traces may contain prompts and tool output; review before committing)", path, res.TraceID)
 	return res
+}
+
+// CassetteExt is the file extension Cassettes looks for.
+const CassetteExt = ".trace.jsonl"
+
+// Cassettes replays every cassette (*.trace.jsonl) in dir against e, each
+// as a subtest named after its file, with the given options. It never
+// records: a corpus grows by promotion (replay.Promote, the CLI's promote
+// command) or by Cassette for a new scenario. A missing or empty dir
+// passes, so the test can exist before the first cassette.
+func Cassettes(t *testing.T, dir string, e agentflow.Entrypoint, opts ...CassetteOption) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*"+CassetteExt))
+	if err != nil {
+		t.Fatalf("cassettes %s: %v", dir, err)
+	}
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), CassetteExt)
+		t.Run(name, func(t *testing.T) {
+			Cassette(t, f, e, "", opts...)
+		})
+	}
 }

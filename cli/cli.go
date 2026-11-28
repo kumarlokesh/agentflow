@@ -15,6 +15,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -83,19 +84,21 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, cfg Confi
 	if cfg.Name == "" {
 		cfg.Name = filepath.Base(os.Args[0])
 	}
+	c := &env{cfg: cfg, out: stdout, errOut: stderr, json: wantsJSON(args)}
 	global := flag.NewFlagSet(cfg.Name, flag.ContinueOnError)
 	global.SetOutput(stderr)
 	dir := global.String("store", "", "trace store directory (default $AGENTFLOW_STORE_DIR or "+DefaultStoreDir+")")
+	global.BoolVar(&c.json, "json", c.json, "print one JSON document (docs/spec/reports-v1.md)")
 	global.Usage = func() { usage(stderr, cfg) }
 	if err := global.Parse(args); err != nil {
-		return ExitUsage
+		return c.fail(ExitUsage, err)
 	}
+	c.dir = *dir
 	args = global.Args()
 	if len(args) == 0 {
 		usage(stderr, cfg)
-		return ExitUsage
+		return c.fail(ExitUsage, errors.New("no command"))
 	}
-	c := &env{cfg: cfg, out: stdout, errOut: stderr, dir: *dir}
 	var err error
 	switch cmd, rest := args[0], args[1:]; cmd {
 	case "runs":
@@ -112,6 +115,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, cfg Confi
 		err = c.replay(ctx, rest)
 	case "fork":
 		err = c.fork(ctx, rest)
+	case "promote":
+		err = c.promote(ctx, rest)
 	case "import":
 		err = c.importCmd(ctx, rest)
 	case "hook":
@@ -127,7 +132,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, cfg Confi
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n", cmd)
 		usage(stderr, cfg)
-		return ExitUsage
+		return c.fail(ExitUsage, fmt.Errorf("unknown command %q", cmd))
 	}
 	if c.closer != nil {
 		_ = c.closer.Close()
@@ -140,10 +145,47 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, cfg Confi
 		return ExitDiverged
 	case errors.As(err, &ue), errors.Is(err, flag.ErrHelp):
 		_, _ = fmt.Fprintf(stderr, "%v\n", err)
-		return ExitUsage
+		return c.fail(ExitUsage, err)
 	}
 	_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
-	return ExitError
+	return c.fail(ExitError, err)
+}
+
+// wantsJSON reports whether -json is among the arguments, so that errors
+// found before a command parses its flags are reported as JSON too.
+func wantsJSON(args []string) bool {
+	for _, a := range args {
+		switch a {
+		case "-json", "--json", "-json=true", "--json=true":
+			return true
+		}
+	}
+	return false
+}
+
+// fail returns code, first writing an agentflow.error document if -json
+// is on and the command hasn't written its own.
+func (c *env) fail(code int, err error) int {
+	if c.json && !c.reported {
+		_ = c.emit(errorReport{envelope: newEnvelope("error"), Exit: code, Error: err.Error()})
+	}
+	return code
+}
+
+// emit writes one -json document.
+func (c *env) emit(doc any) error {
+	c.reported = true
+	b, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(c.out, "%s\n", b)
+	return err
+}
+
+// jsonFlag adds -json to a command's flags.
+func (c *env) jsonFlag(fs *flag.FlagSet) {
+	fs.BoolVar(&c.json, "json", c.json, "print one JSON document (docs/spec/reports-v1.md)")
 }
 
 func usage(w io.Writer, cfg Config) {
@@ -156,6 +198,7 @@ func usage(w io.Writer, cfg Config) {
 		run = fmt.Sprintf(`
   %[1]s replay <id> [flags]           Replay a trace against the current code
   %[1]s fork <id> [flags]             Fork a trace: change it at a point, continue live
+  %[1]s promote <sample> -o file      Make a passing fork sample a regression test (a cassette)
 
 Replay and fork run: %[2]s.
 `, cfg.Name, strings.Join(names, ", "))
@@ -168,6 +211,7 @@ Usage:
   %[1]s runs [-all] [-n N]            List traces (newest first)
   %[1]s show <id> [-events] [-run p]  Show a trace's run tree (or its events)
   %[1]s diff <a> <b> [-exact]         Compare two traces run by run
+  %[1]s diff -fork <group>            Compare a fork's failing and passing samples
   %[1]s blame <id> [-at path[@seq]]   Find the root causes of a failure
   %[1]s export <id> [-html] [-o file] Write a trace as a bundle, or as one HTML page
   %[1]s import claude-code <path>…    Record Claude Code sessions (transcripts or a project dir)
@@ -176,7 +220,9 @@ Usage:
 %[2]s
 <id> is a trace or run ID, or a unique prefix or suffix of one (at least 6
 characters). IDs start with a timestamp, so a suffix is usually shortest.
-Run "%[1]s <command> -h" for a command's flags.
+Every command but export, import and hook takes -json: it prints one JSON
+document, with the same exit code. Run "%[1]s <command> -h" for a
+command's flags.
 `, cfg.Name, run)
 }
 
@@ -188,6 +234,8 @@ type env struct {
 	dir    string
 	store  trace.Store
 	closer io.Closer
+	// json is -json; reported is set once a document is written.
+	json, reported bool
 }
 
 func (c *env) storeDir() string {
@@ -239,7 +287,7 @@ func parse(fs *flag.FlagSet, args []string, positional int, synopsis string) ([]
 		pos = append(pos, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
-	if len(pos) != positional {
+	if positional >= 0 && len(pos) != positional {
 		return nil, usageErr("usage: %s", synopsis)
 	}
 	return pos, nil
