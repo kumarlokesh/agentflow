@@ -20,6 +20,11 @@ type BlameResult struct {
 	// Consequences counts the other anomalies upstream of the symptom:
 	// effects of the root causes.
 	Consequences int `json:"consequences"`
+	// Turn is the symptom's turn, when its run has more than one.
+	Turn int `json:"turn,omitempty"`
+	// EarlierTurns counts the anomalies that would be upstream of the
+	// symptom if causes could cross turns (BlameOptions.AcrossTurns).
+	EarlierTurns int `json:"earlier_turns"`
 	// Anomalies are all of the trace's anomalies (for a trace where
 	// nothing failed).
 	Anomalies []*Anomaly `json:"anomalies"`
@@ -66,41 +71,82 @@ func (t *Trace) pointOf(a *Anomaly) point {
 	return point{run: t.byPath[a.Path], seq: a.Seq, time: a.Time}
 }
 
-// Blame finds the root causes of a symptom. at selects it: "" (the root's
-// last failed expectation, else the root's failure, else the latest failed
-// expectation or run failure anywhere), a run path (that run's), or
-// "<path>@<seq>" (the anomaly recorded at that seq).
-func Blame(t *Trace, at string) (*BlameResult, error) {
+// BlameOptions configure Blame.
+type BlameOptions struct {
+	// At selects the symptom: "" (the root's last failed expectation, else
+	// the root's failure, else the latest failed expectation or run
+	// failure anywhere), a run path (that run's), or "<path>@<seq>" (the
+	// anomaly recorded at that seq).
+	At string
+	// AcrossTurns lets causes cross turn boundaries. By default, in a run
+	// with turns (a conversation), every part of a causal path inside one
+	// run must stay inside one turn of it: a symptom in turn k is explained
+	// from turn k, not by what went wrong earlier in the conversation.
+	AcrossTurns bool
+}
+
+// Blame finds the root causes of a symptom.
+func Blame(t *Trace, opts BlameOptions) (*BlameResult, error) {
 	res := &BlameResult{Anomalies: t.Anomalies}
-	sym, err := t.symptom(at)
+	sym, err := t.symptom(opts.At)
 	if err != nil || sym == nil {
 		return res, err
 	}
 	res.Symptom = sym
+	if r := t.byPath[sym.Path]; r != nil && len(r.Turns) > 1 {
+		res.Turn = r.TurnAt(sym.Seq)
+	}
+	bl := &blamer{t: t, barriers: !opts.AcrossTurns}
 	sp := t.pointOf(sym)
 	var cands []*Anomaly
 	for _, a := range t.Anomalies {
-		if a != sym && t.upstream(t.pointOf(a), sp) {
+		if a == sym {
+			continue
+		}
+		ap := t.pointOf(a)
+		switch {
+		case bl.upstream(ap, sp):
 			cands = append(cands, a)
+		case bl.barriers && (&blamer{t: t}).upstream(ap, sp):
+			res.EarlierTurns++
 		}
 	}
 	for _, c := range cands {
 		cp := t.pointOf(c)
 		root := true
 		for _, d := range cands {
-			if d != c && t.upstream(t.pointOf(d), cp) {
+			if d != c && bl.upstream(t.pointOf(d), cp) {
 				root = false
 				break
 			}
 		}
 		if root {
-			res.RootCauses = append(res.RootCauses, t.cause(c, sp))
+			res.RootCauses = append(res.RootCauses, bl.cause(c, sp))
 		} else {
 			res.Consequences++
 		}
 	}
 	sort.SliceStable(res.RootCauses, func(i, j int) bool { return res.RootCauses[i].Anomaly.Time.Before(res.RootCauses[j].Anomaly.Time) })
 	return res, nil
+}
+
+// blamer decides causal order, with or without turn barriers.
+type blamer struct {
+	t        *Trace
+	barriers bool
+}
+
+// within reports whether a path from seq a to seq b inside run r stays in
+// one turn (always, without barriers or in a run with one turn).
+func (bl *blamer) within(r *Run, a, b uint64) bool {
+	return !bl.barriers || len(r.Turns) < 2 || r.TurnAt(a) == r.TurnAt(b)
+}
+
+func lastSeq(r *Run) uint64 {
+	if len(r.Events) == 0 {
+		return 0
+	}
+	return r.Events[len(r.Events)-1].Seq
 }
 
 func (t *Trace) symptom(at string) (*Anomaly, error) {
@@ -150,40 +196,74 @@ func (t *Trace) symptom(at string) (*Anomaly, error) {
 }
 
 // upstream reports whether u can have influenced v.
-func (t *Trace) upstream(u, v point) bool {
-	if structural(u, v) {
+func (bl *blamer) upstream(u, v point) bool {
+	if bl.structural(u, v) {
 		return true
 	}
-	_, _, ok := t.sharedLink(u, v)
+	_, _, ok := bl.sharedLink(u, v)
 	return ok
 }
 
 // structural is the causal order the trace records: within a run, seq
 // order; a child flows into its parent at its join; a parent flows into a
-// child up to its spawn.
-func structural(u, v point) bool {
+// child up to its spawn. With barriers, each part of the way inside one
+// run stays inside one of its turns.
+func (bl *blamer) structural(u, v point) bool {
 	switch {
 	case u.run == nil || v.run == nil:
 		return false
 	case u.run == v.run:
-		return u.seq < v.seq
+		return u.seq < v.seq && bl.within(u.run, u.seq, v.seq)
 	case isAncestor(v.run, u.run):
-		c := childToward(v.run, u.run)
-		return c.joined && c.joinSeq <= v.seq
+		c, ok := bl.climb(u, v.run)
+		return ok && c.joined && c.joinSeq <= v.seq && bl.within(v.run, c.joinSeq, v.seq)
 	case isAncestor(u.run, v.run):
 		c := childToward(u.run, v.run)
-		return c.spawned && u.seq < c.spawnSeq
+		return c.spawned && u.seq < c.spawnSeq && bl.within(u.run, u.seq, c.spawnSeq) && bl.descend(c, v)
 	}
 	l := lca(u.run, v.run)
 	if l == nil {
 		return false
 	}
-	cu, cv := childToward(l, u.run), childToward(l, v.run)
-	return cu.joined && cv.spawned && cu.joinSeq < cv.spawnSeq
+	cu, ok := bl.climb(u, l)
+	cv := childToward(l, v.run)
+	return ok && cu.joined && cv.spawned && cu.joinSeq < cv.spawnSeq && bl.within(l, cu.joinSeq, cv.spawnSeq) && bl.descend(cv, v)
 }
 
-func upstreamOrSame(u, v point) bool {
-	return (u.run == v.run && u.seq == v.seq) || structural(u, v)
+// climb follows u up to ancestor a, checking each run on the way, and
+// returns the child of a it arrives through.
+func (bl *blamer) climb(u point, a *Run) (*Run, bool) {
+	r, seq := u.run, u.seq
+	for {
+		if !bl.within(r, seq, lastSeq(r)) {
+			return nil, false
+		}
+		if r.Parent == a {
+			return r, true
+		}
+		if r.joined {
+			seq = r.joinSeq
+		} else {
+			seq = lastSeq(r.Parent)
+		}
+		r = r.Parent
+	}
+}
+
+// descend checks the way from the start of run c down to v.
+func (bl *blamer) descend(c *Run, v point) bool {
+	for x := c; x != v.run; {
+		next := childToward(x, v.run)
+		if !next.spawned || !bl.within(x, 0, next.spawnSeq) {
+			return false
+		}
+		x = next
+	}
+	return bl.within(v.run, 0, v.seq)
+}
+
+func (bl *blamer) upstreamOrSame(u, v point) bool {
+	return (u.run == v.run && u.seq == v.seq) || bl.structural(u, v)
 }
 
 // access is a declared access by a tool call.
@@ -195,9 +275,9 @@ type access struct {
 
 // sharedLink finds a declared write w, at or after u, and a later declared
 // access r of the same resource in another run, at or before v.
-func (t *Trace) sharedLink(u, v point) (w, r *access, ok bool) {
+func (bl *blamer) sharedLink(u, v point) (w, r *access, ok bool) {
 	byRes := map[string][]access{}
-	for _, run := range t.Runs {
+	for _, run := range bl.t.Runs {
 		for _, e := range run.Effects {
 			if e.Accesses == nil || !e.Done {
 				continue
@@ -214,7 +294,7 @@ func (t *Trace) sharedLink(u, v point) (w, r *access, ok bool) {
 				continue
 			}
 			wp := point{run: wa.run, seq: wa.eff.EndSeq}
-			if !upstreamOrSame(u, wp) {
+			if !bl.upstreamOrSame(u, wp) {
 				continue
 			}
 			for j := range accs {
@@ -222,7 +302,7 @@ func (t *Trace) sharedLink(u, v point) (w, r *access, ok bool) {
 				if ra.run == wa.run || !wa.eff.Time.Before(ra.eff.Time) {
 					continue
 				}
-				if upstreamOrSame(point{run: ra.run, seq: ra.eff.Seq}, v) {
+				if bl.upstreamOrSame(point{run: ra.run, seq: ra.eff.Seq}, v) {
 					return wa, ra, true
 				}
 			}
@@ -231,14 +311,14 @@ func (t *Trace) sharedLink(u, v point) (w, r *access, ok bool) {
 	return nil, nil, false
 }
 
-func (t *Trace) cause(a *Anomaly, sym point) Cause {
+func (bl *blamer) cause(a *Anomaly, sym point) Cause {
 	c := Cause{Anomaly: a}
-	ap := t.pointOf(a)
-	if structural(ap, sym) {
+	ap := bl.t.pointOf(a)
+	if bl.structural(ap, sym) {
 		c.Chain = chain(ap.run, sym.run)
 		return c
 	}
-	w, r, ok := t.sharedLink(ap, sym)
+	w, r, ok := bl.sharedLink(ap, sym)
 	if !ok {
 		return c
 	}
@@ -326,6 +406,9 @@ func (b *BlameResult) String() string {
 		return sb.String()
 	}
 	fmt.Fprintf(&sb, "BLAME  symptom: %s", b.Symptom)
+	if b.Turn > 0 {
+		fmt.Fprintf(&sb, "  (turn %d)", b.Turn)
+	}
 	if len(b.RootCauses) == 0 {
 		sb.WriteString("\nno recorded anomaly upstream: the cause is in that run's own effects (see show -events -run " + b.Symptom.Path + ")")
 	}
@@ -346,5 +429,8 @@ func (b *BlameResult) String() string {
 		}
 	}
 	fmt.Fprintf(&sb, "\nother anomalies upstream (consequences): %d", b.Consequences)
+	if b.EarlierTurns > 0 {
+		fmt.Fprintf(&sb, "\nearlier turns: %d anomalies upstream across turns (blame -across-turns to include them)", b.EarlierTurns)
+	}
 	return sb.String()
 }

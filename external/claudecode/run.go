@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -107,6 +108,7 @@ type builder struct {
 	resp     *pending
 	batch    *batch
 	lastText llm.Blocks
+	turn     int // the main session's turns so far (sub-agents have one)
 }
 
 func (b *builder) emit(t time.Time, body trace.Body, cause *uint64) uint64 {
@@ -156,7 +158,7 @@ func (c *converter) run(lines []line, path, parentRunID, agent string, mode fini
 		agent = Producer
 	}
 	r := &runResult{path: path, runID: DerivedID(c.session, path)}
-	b := &builder{c: c, r: r, parent: parentRunID, model: model, childN: map[string]int{}, fp: newRequestHasher(model)}
+	b := &builder{c: c, r: r, parent: parentRunID, model: model, childN: map[string]int{}, fp: newRequestHasher(model), turn: 1}
 	task := toLLM(blocks(lines[taskAt].Message.Content), rawBlocks(lines[taskAt].Message.Content))
 	cfg := &trace.Config{Model: model, System: llm.Blocks{}, Tools: []llm.ToolSpec{}, Params: llm.Params{}}
 	cfgFP, err := trace.ConfigFingerprint(cfg)
@@ -307,7 +309,16 @@ func (b *builder) line(l line) error {
 				return err
 			}
 		}
-		b.appendUser(l.Timestamp, llm.Message{Role: llm.RoleUser, Blocks: msg}, l.IsCompactSummary)
+		m := llm.Message{Role: llm.RoleUser, Blocks: msg}
+		if l.IsCompactSummary || b.parent != "" || !typed(msg) {
+			b.appendUser(l.Timestamp, m, l.IsCompactSummary)
+			break
+		}
+		// A prompt the user typed in the main session starts a turn.
+		b.turn++
+		b.emit(l.Timestamp, &trace.MessageAppended{Message: &m, Turn: b.turn}, nil)
+		b.fp.add(m)
+		b.convLen++
 	case l.Type == "system" && l.Subtype == "api_error":
 		b.retries++
 	}
@@ -602,4 +613,20 @@ func (b *builder) delegation(u use, res *result, force bool) error {
 	}
 	b.emit(t, j, trace.Cause(spawned))
 	return nil
+}
+
+// injected are tags Claude Code wraps around text it adds to the
+// conversation as a user message: IDE context, reminders, background
+// sub-agent results, command output.
+var injected = regexp.MustCompile(`(?s)<(ide_selection|ide_opened_file|system-reminder|task-notification|local-command-stdout|local-command-stderr|local-command-caveat)>.*?</(ide_selection|ide_opened_file|system-reminder|task-notification|local-command-stdout|local-command-stderr|local-command-caveat)>`)
+
+// typed reports whether a user message is something the user typed (a
+// prompt, a slash command), which starts a turn, rather than text Claude
+// Code added: a message of injected blocks only, or an interruption marker.
+func typed(msg llm.Blocks) bool {
+	text := strings.TrimSpace(llm.TextOf(msg))
+	if strings.HasPrefix(text, "[Request interrupted") {
+		return false
+	}
+	return strings.TrimSpace(injected.ReplaceAllString(text, "")) != ""
 }

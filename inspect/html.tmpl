@@ -42,6 +42,7 @@ th { color: var(--muted); font-weight: 500; }
 tr.effect { cursor: pointer; }
 tr.effect:hover, tr.effect.open { background: var(--sel); }
 tr.mode td { color: var(--live); font-style: italic; }
+tr.turn td { border-top: 2px solid var(--muted); font-weight: 600; padding-top: .6em; }
 td.label { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
 .badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid currentColor; margin-right: 4px; white-space: nowrap; }
 .bad { color: var(--bad); } .warn { color: var(--warn); } .ok { color: var(--ok); } .live { color: var(--live); } .muted { color: var(--muted); }
@@ -171,7 +172,12 @@ details summary { cursor: pointer; color: var(--accent); }
     var table = el("table", {}, [el("tr", {}, [el("th", { text: "seq" }), el("th", { text: "effect" }), el("th", { text: "" }), el("th", { text: "summary" })])]);
     var modes = (r.modes || []).slice();
     var target = null;
+    var turn = 1;
     r.effects.forEach(function (e) {
+      if (e.turn && e.turn > turn && !e.parent) {
+        turn = e.turn;
+        table.appendChild(el("tr", { cls: "turn" }, [el("td", { colspan: "4", text: "turn " + turn + " of " + r.turns.length })]));
+      }
       modes = modes.filter(function (m) {
         if ((m.cause != null && m.cause === e.seq) || (m.cause == null && m.seq < e.seq)) {
           table.appendChild(el("tr", { cls: "mode" }, [el("td", { text: String(m.seq) }), el("td", { colspan: "3", text: "↯ live from here: " + m.reason + (m.detail ? " " + JSON.stringify(m.detail) : "") })]));

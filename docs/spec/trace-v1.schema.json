@@ -373,12 +373,15 @@
       "type": "object",
       "properties": {
         "message": {"$ref": "#/$defs/message"},
-        "source_seq": {"$ref": "#/$defs/uint"}
+        "source_seq": {"$ref": "#/$defs/uint"},
+        "turn": {"type": "integer", "minimum": 2}
       },
       "oneOf": [
         {"required": ["message"]},
         {"required": ["source_seq"]}
-      ]
+      ],
+      "if": {"required": ["turn"]},
+      "then": {"required": ["message"]}
     },
     "conversation.replaced": {
       "type": "object",

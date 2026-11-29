@@ -44,6 +44,10 @@ type runState struct {
 	childErr error // set when a child ended diverged
 	runScope *scope
 	cfg      runConfig // an agent run's effective model configuration
+	turns    int       // turns so far (1 until a conversation's second)
+
+	// conversation supplies a root agent run's later turns (nil: one turn).
+	conversation conversation
 
 	slotMu     sync.Mutex
 	holdsSlot  bool // a MaxConcurrentRuns slot

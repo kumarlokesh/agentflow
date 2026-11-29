@@ -25,6 +25,7 @@ type entry struct {
 	// or transparent.
 	parent string
 	path   string // a spawn's child path
+	turn   int    // the run's turn the effect started in
 }
 
 // tape is the recorded effects of one run, indexed by replay key (the
@@ -35,9 +36,15 @@ type tape struct {
 	byKey   map[string]*entry
 	spawns  map[string]*entry // by child path
 	task    llm.Blocks
-	status  trace.RunStatus
-	output  llm.Blocks
-	hasEnd  bool
+	// turns are the messages of the run's turns after the first (a
+	// conversation), in order.
+	turns []llm.Blocks
+	// limit, if set, is the last turn this replay sends (a fork stopping
+	// after its point's turn): later effects aren't expected.
+	limit  int
+	status trace.RunStatus
+	output llm.Blocks
+	hasEnd bool
 }
 
 // buildTape indexes a run's events. Effects nested in tool calls are indexed
@@ -59,11 +66,12 @@ func buildTape(events []trace.Event, src trace.Store) (*tape, error) {
 	effectN := map[string]int{}
 	toolN := map[string]int{}
 	f := trace.NewFolder()
+	turn := 1
 	add := func(e *entry, seq uint64) error {
 		if _, dup := t.byKey[e.key]; dup {
 			return fmt.Errorf("replay: duplicate effect key %s in recording", e.key)
 		}
-		e.startedSeq = seq
+		e.startedSeq, e.turn = seq, turn
 		t.entries = append(t.entries, e)
 		t.byKey[e.key] = e
 		bySeq[seq] = e
@@ -148,6 +156,14 @@ func buildTape(events []trace.Event, src trace.Store) (*tape, error) {
 			setOutcome(bySeq, ev, &agentflow.Outcome{Response: append(json.RawMessage(nil), b.Output...)}, b.Intercepted)
 		case *trace.EffectFailed:
 			setOutcome(bySeq, ev, &agentflow.Outcome{Failure: &b.Error}, b.Intercepted)
+		case *trace.MessageAppended:
+			if b.Turn > 0 && b.Message != nil {
+				if b.Turn != turn+1 {
+					return nil, fmt.Errorf("replay: seq %d starts turn %d after turn %d", ev.Seq, b.Turn, turn)
+				}
+				turn = b.Turn
+				t.turns = append(t.turns, b.Message.Blocks)
+			}
 		case *trace.RunFinished:
 			t.status, t.output, t.hasEnd = b.Status, b.Output, true
 		}

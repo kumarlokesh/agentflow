@@ -46,6 +46,10 @@ type Run struct {
 	// Conversation is the run's final conversation.
 	Conversation []llm.Message `json:"conversation,omitempty"`
 	Effects      []*Effect     `json:"effects"`
+	// Turns are the seqs where the run's turns start: 0 (the task), then
+	// each message.appended that starts a turn. A run with one task has
+	// one turn.
+	Turns []uint64 `json:"turns"`
 	// Modes are the run's mode changes (replay and fork traces).
 	Modes        []ModeChange    `json:"modes,omitempty"`
 	Expectations []ExpectationAt `json:"expectations,omitempty"`
@@ -93,6 +97,21 @@ type Effect struct {
 	Replayed bool            `json:"replayed,omitempty"`
 	Accesses *[]trace.Access `json:"accesses,omitempty"`
 	Usage    llm.Usage       `json:"usage,omitzero"`
+	// Turn is the run's turn the effect started in, for a run with more
+	// than one turn (0 otherwise).
+	Turn int `json:"turn,omitempty"`
+}
+
+// TurnAt returns the turn of the run that the event at seq belongs to.
+func (r *Run) TurnAt(seq uint64) int {
+	n := 0
+	for _, s := range r.Turns {
+		if s > seq {
+			break
+		}
+		n++
+	}
+	return max(n, 1)
 }
 
 // Short is the effect's label with the tool name, as in reports:
@@ -244,7 +263,7 @@ func parentPath(p string) string {
 
 func loadRun(info trace.RunInfo, events []trace.Event) (*Run, error) {
 	r := &Run{Path: info.Path, RunID: info.RunID, Kind: info.Kind, Agent: info.Agent, Status: info.Status,
-		Started: info.Started, Finished: info.Finished, Events: events, Effects: []*Effect{}}
+		Started: info.Started, Finished: info.Finished, Events: events, Effects: []*Effect{}, Turns: []uint64{0}}
 	f := trace.NewFolder()
 	var firstSwitch *uint64
 	switchCause := map[uint64]bool{}
@@ -253,6 +272,13 @@ func loadRun(info trace.RunInfo, events []trace.Event) (*Run, error) {
 		switch b := e.Body.(type) {
 		case *trace.RunStarted:
 			r.Task = b.Task
+		case *trace.MessageAppended:
+			if b.Turn > 0 {
+				if b.Message == nil || b.Turn != len(r.Turns)+1 {
+					return nil, fmt.Errorf("inspect: run %s seq %d: turn %d after turn %d", r.Path, e.Seq, b.Turn, len(r.Turns))
+				}
+				r.Turns = append(r.Turns, e.Seq)
+			}
 		case *trace.RunFinished:
 			r.Output, r.Usage, r.Steps, r.Error = b.Output, b.Usage, b.Steps, b.Error
 			switch b.Status {
@@ -311,6 +337,9 @@ func loadRun(info trace.RunInfo, events []trace.Event) (*Run, error) {
 		// what started before the switch, except the call that switched.
 		if !newRun && firstSwitch != nil && eff.Seq < *firstSwitch && !switchCause[eff.Seq] {
 			eff.Replayed = true
+		}
+		if len(r.Turns) > 1 {
+			eff.Turn = r.TurnAt(eff.Seq)
 		}
 		r.Effects = append(r.Effects, eff)
 		if a := anomalyOf(r.Path, eff, rec); a != nil {

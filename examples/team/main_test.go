@@ -108,7 +108,7 @@ func TestBlameFindsTheFault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := inspect.Blame(tr, "")
+	b, err := inspect.Blame(tr, inspect.BlameOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

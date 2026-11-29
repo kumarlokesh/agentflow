@@ -330,6 +330,10 @@
         },
         "replayed": {
           "type": "boolean"
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -348,7 +352,8 @@
         "started",
         "finished",
         "expectations",
-        "effects"
+        "effects",
+        "turns"
       ],
       "properties": {
         "path": {
@@ -448,6 +453,10 @@
           "items": {
             "$ref": "https://github.com/kumarlokesh/agentflow/docs/spec/trace-v1.schema.json#/$defs/event"
           }
+        },
+        "turns": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -823,7 +832,8 @@
         "symptom",
         "root_causes",
         "consequences",
-        "anomalies"
+        "anomalies",
+        "earlier_turns"
       ],
       "properties": {
         "report": {
@@ -860,6 +870,14 @@
           "items": {
             "$ref": "#/$defs/anomaly"
           }
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "earlier_turns": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

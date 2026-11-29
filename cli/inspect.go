@@ -174,8 +174,9 @@ func passFail(pass bool) string {
 func (c *env) blame(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("blame", flag.ContinueOnError)
 	at := fs.String("at", "", "the symptom: a run path, or <path>@<seq> (default: the root's failure)")
+	across := fs.Bool("across-turns", false, "let causes cross turns of a conversation (by default a symptom is explained from its own turn)")
 	c.jsonFlag(fs)
-	pos, err := parse(fs, args, 1, "blame <id> [-at path[@seq]] [-json]")
+	pos, err := parse(fs, args, 1, "blame <id> [-at path[@seq]] [-across-turns] [-json]")
 	if err != nil {
 		return err
 	}
@@ -187,7 +188,7 @@ func (c *env) blame(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	b, err := inspect.Blame(t, *at)
+	b, err := inspect.Blame(t, inspect.BlameOptions{At: *at, AcrossTurns: *across})
 	if err != nil {
 		return err
 	}
@@ -205,7 +206,7 @@ func (c *env) showJSON(t *inspect.Trace, only string, events bool) error {
 			continue
 		}
 		sr := showRun{Path: r.Path, RunID: r.RunID, Kind: r.Kind, Agent: r.Agent, Status: r.Status, Error: r.Error,
-			Steps: r.Steps, Usage: r.Usage, Started: r.Started, Finished: timePtr(r.Finished),
+			Steps: r.Steps, Turns: len(r.Turns), Usage: r.Usage, Started: r.Started, Finished: timePtr(r.Finished),
 			Expectations: nonNil(r.Expectations), Effects: []showEffect{}}
 		if r.ParentPath != "" {
 			parent := r.ParentPath
@@ -214,7 +215,7 @@ func (c *env) showJSON(t *inspect.Trace, only string, events bool) error {
 		for _, e := range r.Effects {
 			sr.Effects = append(sr.Effects, showEffect{Label: e.Label, Kind: e.Kind, Name: e.Name, Parent: e.Parent, Step: e.Step,
 				Seq: e.Seq, Done: e.Done, Child: e.Child, Failure: e.Failure, IsError: e.IsError,
-				Intercepted: e.Intercepted, Override: e.Override, Replayed: e.Replayed})
+				Intercepted: e.Intercepted, Override: e.Override, Replayed: e.Replayed, Turn: e.Turn})
 		}
 		if events {
 			sr.Events = []json.RawMessage{}
@@ -262,7 +263,7 @@ func (c *env) export(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	b, err := inspect.Blame(t, "")
+	b, err := inspect.Blame(t, inspect.BlameOptions{})
 	if err != nil {
 		return err
 	}
@@ -288,7 +289,11 @@ func describe(e trace.Event) string {
 		if b.SourceSeq != nil {
 			return fmt.Sprintf("assistant message from seq %d", *b.SourceSeq)
 		}
-		return fmt.Sprintf("%s %q", b.Message.Role, preview(blocksText(b.Message.Blocks)))
+		s := fmt.Sprintf("%s %q", b.Message.Role, preview(blocksText(b.Message.Blocks)))
+		if b.Turn > 0 {
+			s = fmt.Sprintf("── turn %d ── %s", b.Turn, s)
+		}
+		return s
 	case *trace.LLMStarted:
 		return fmt.Sprintf("step=%d messages=%d ephemeral=%d", b.Step, b.Context.Messages, len(b.Ephemeral))
 	case *trace.LLMCompleted:

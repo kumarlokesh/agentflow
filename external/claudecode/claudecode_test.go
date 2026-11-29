@@ -15,6 +15,7 @@ import (
 
 	"github.com/kumarlokesh/agentflow/external/claudecode"
 	"github.com/kumarlokesh/agentflow/inspect"
+	"github.com/kumarlokesh/agentflow/llm"
 	"github.com/kumarlokesh/agentflow/replay"
 	"github.com/kumarlokesh/agentflow/trace"
 	"github.com/kumarlokesh/agentflow/trace/filestore"
@@ -385,7 +386,7 @@ func TestImportedTracesAreForReading(t *testing.T) {
 	if denial == nil {
 		t.Fatal("no denial anomaly")
 	}
-	b, err := inspect.Blame(tr, fmt.Sprintf("/@%d", denial.Seq))
+	b, err := inspect.Blame(tr, inspect.BlameOptions{At: fmt.Sprintf("/@%d", denial.Seq)})
 	if err != nil || len(b.RootCauses) != 1 || b.RootCauses[0].Anomaly.Effect != "tool:Bash(t1)" {
 		t.Fatalf("%v %s", err, b)
 	}
@@ -459,5 +460,61 @@ func TestFingerprintsMatchTheSpec(t *testing.T) {
 	}
 	if n < 8 {
 		t.Fatalf("checked %d calls", n)
+	}
+}
+
+// Prompts typed in the main session start turns; tool results, sub-agent
+// tasks and the compaction summary don't.
+func TestPromptsAreTurns(t *testing.T) {
+	path := writeSession(t, t.TempDir(), mainTranscript("sk-ant-api03-"+strings.Repeat("x", 40)))
+	s, err := claudecode.Convert(path, claudecode.Options{Final: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turns []string
+	for _, r := range s.Runs {
+		for _, e := range r.Events {
+			if m, ok := e.Body.(*trace.MessageAppended); ok && m.Turn > 0 {
+				turns = append(turns, fmt.Sprintf("%s %d %s", r.Path, m.Turn, llm.TextOf(m.Message.Blocks)))
+			}
+		}
+	}
+	if strings.Join(turns, "; ") != "/ 2 Go ahead and mock it." {
+		t.Fatalf("turns: %q", turns)
+	}
+}
+
+// Text Claude Code adds as a user message doesn't start a turn: IDE
+// context alone, background results, command output, interruptions. A
+// prompt with IDE context attached does.
+func TestInjectedTextIsNotATurn(t *testing.T) {
+	f := &fixture{t: time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)}
+	const m = "claude-opus-5-5"
+	reply := func(id, s string) { f.add(asst(id, m, "end_turn", text(s))) }
+	f.add(user("first"))
+	reply("a1", "ok")
+	f.add(user([]map[string]any{text("<ide_opened_file>The user opened main.go</ide_opened_file>"), text("second, with context")}))
+	reply("a2", "ok")
+	f.add(user("<task-notification><task-id>x</task-id><status>completed</status></task-notification>"))
+	reply("a3", "noted")
+	f.add(user("<local-command-stdout>Set model</local-command-stdout>"))
+	f.add(user("[Request interrupted by user]"))
+	f.add(user("<command-name>/model</command-name>"))
+	reply("a4", "ok")
+	f.add(user("third"))
+	reply("a5", "ok")
+	path := writeSession(t, t.TempDir(), f.out)
+	s, err := claudecode.Convert(path, claudecode.Options{Final: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turns []string
+	for _, e := range s.Runs[0].Events {
+		if b, ok := e.Body.(*trace.MessageAppended); ok && b.Turn > 0 {
+			turns = append(turns, fmt.Sprintf("%d:%s", b.Turn, llm.TextOf(b.Message.Blocks[len(b.Message.Blocks)-1:])))
+		}
+	}
+	if strings.Join(turns, " | ") != "2:second, with context | 3:<command-name>/model</command-name> | 4:third" {
+		t.Fatalf("turns: %q", turns)
 	}
 }

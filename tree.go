@@ -136,6 +136,8 @@ type runContext struct {
 	// newRun: a child with nothing to replay in a tree that is being
 	// replayed; it records that it runs live from its start.
 	newRun bool
+	// conversation supplies a root agent run's later turns.
+	conversation conversation
 }
 
 // runEntrypoint implements Entrypoint.Run: a new trace, or a child run when
@@ -171,8 +173,15 @@ func runEntrypoint(ctx context.Context, e Entrypoint, task string, opts []RunOpt
 	if err := t.register(e); err != nil {
 		return nil, err
 	}
+	cv := o.conversation
+	if cv == nil && o.turns != nil {
+		cv = &scripted{turns: o.turns}
+	}
+	if cv != nil && d.agent == nil {
+		return nil, fmt.Errorf("agentflow: %s is a workflow; only an agent runs a conversation (WithTurns, Session)", e.Name())
+	}
 	t.runs = 1
-	return execRun(ctx, d, &runContext{tree: t, runID: d.newID(), path: "/", task: taskBlocks, replayer: o.replayer, origin: origin})
+	return execRun(ctx, d, &runContext{tree: t, runID: d.newID(), path: "/", task: taskBlocks, replayer: o.replayer, origin: origin, conversation: cv})
 }
 
 // execRun runs one run of a tree: it records run.started, runs the body,
@@ -186,6 +195,7 @@ func execRun(ctx context.Context, d *runDef, rc *runContext) (*RunResult, error)
 		w:        trace.NewWriter(t.store, t.traceID, rc.runID, trace.WriterOptions{Now: d.clock, Observers: observers}),
 		replayer: rc.replayer, mode: ModeLive, clock: d.clock,
 		effectN: map[string]int{}, toolN: map[string]int{}, childN: map[string]int{}, holdsSlot: rc.holdsSlot,
+		turns: 1, conversation: rc.conversation,
 	}
 	defer rs.releaseSlot()
 	if rs.replayer != nil {
@@ -245,6 +255,7 @@ func execRun(ctx context.Context, d *runDef, rc *runContext) (*RunResult, error)
 	res := &RunResult{
 		TraceID: t.traceID, RunID: rc.runID, Path: rc.path, Kind: d.kind, Status: status, Output: output,
 		Usage: rs.usageNow(), Steps: steps, Duration: d.clock().Sub(start), Store: t.store, Children: rs.runScope.joined(),
+		Turns: rs.turnsNow(),
 	}
 	d.logger.Debug("run finished", "trace_id", t.traceID, "path", rc.path, "status", status, "steps", steps)
 	if status != trace.StatusCompleted {
@@ -252,6 +263,12 @@ func execRun(ctx context.Context, d *runDef, rc *runContext) (*RunResult, error)
 		return res, res.err
 	}
 	return res, nil
+}
+
+func (rs *runState) turnsNow() int {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.turns
 }
 
 func (rs *runState) usageNow() llm.Usage {

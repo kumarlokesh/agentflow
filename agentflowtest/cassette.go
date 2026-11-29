@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/kumarlokesh/agentflow"
+	"github.com/kumarlokesh/agentflow/llm"
 	"github.com/kumarlokesh/agentflow/replay"
 	"github.com/kumarlokesh/agentflow/trace"
 	"github.com/kumarlokesh/agentflow/trace/memstore"
@@ -25,12 +26,28 @@ const RecordEnv = "AGENTFLOW_RECORD"
 func recording() bool { return *record || os.Getenv(RecordEnv) == "1" }
 
 // CassetteOption configures Cassette.
-type CassetteOption func(*replay.Options)
+type CassetteOption func(*cassetteConfig)
+
+type cassetteConfig struct {
+	replay replay.Options
+	turns  []llm.Blocks
+}
+
+// Turns records the cassette as a conversation: after the task, each
+// message is a turn (see agentflow.WithTurns). A replay always sends the
+// recorded turns, so the option matters only when recording.
+func Turns(msgs ...string) CassetteOption {
+	return func(c *cassetteConfig) {
+		for _, m := range msgs {
+			c.turns = append(c.turns, llm.Blocks{llm.Text{Text: m}})
+		}
+	}
+}
 
 // IgnorePaths makes the cassette disregard differences at these diff paths
 // (see replay.Options.Ignore).
 func IgnorePaths(paths ...string) CassetteOption {
-	return func(o *replay.Options) { o.Ignore = append(o.Ignore, paths...) }
+	return func(c *cassetteConfig) { c.replay.Ignore = append(c.replay.Ignore, paths...) }
 }
 
 // Verify executes these effects during the replay and compares their
@@ -40,20 +57,20 @@ func IgnorePaths(paths ...string) CassetteOption {
 // tools that are safe to call in tests. A wildcard selects only tools
 // annotated ReadOnly.
 func Verify(patterns ...string) CassetteOption {
-	return func(o *replay.Options) { o.Verify = append(o.Verify, patterns...) }
+	return func(c *cassetteConfig) { c.replay.Verify = append(c.replay.Verify, patterns...) }
 }
 
 // Opaque answers these agents' runs from the recording instead of
 // re-running them (see replay.Options.Opaque).
 func Opaque(agents ...string) CassetteOption {
-	return func(o *replay.Options) { o.Opaque = append(o.Opaque, agents...) }
+	return func(c *cassetteConfig) { c.replay.Opaque = append(c.replay.Opaque, agents...) }
 }
 
 // Interceptors are installed on every run when the cassette is recorded and
 // when it is replayed (see agentflow.WithInterceptors and
 // replay.Options.Interceptors), e.g. a budget shared by a team.
 func Interceptors(is ...agentflow.Interceptor) CassetteOption {
-	return func(o *replay.Options) { o.Interceptors = append(o.Interceptors, is...) }
+	return func(c *cassetteConfig) { c.replay.Interceptors = append(c.replay.Interceptors, is...) }
 }
 
 // Cassette replays the trace bundle at path strictly against e and returns
@@ -73,14 +90,15 @@ func Interceptors(is ...agentflow.Interceptor) CassetteOption {
 func Cassette(t testing.TB, path string, e agentflow.Entrypoint, task string, opts ...CassetteOption) *agentflow.RunResult {
 	t.Helper()
 	ctx := context.Background()
-	o := replay.Options{SkipForkOverrides: true}
+	c := cassetteConfig{replay: replay.Options{SkipForkOverrides: true}}
 	for _, opt := range opts {
-		opt(&o)
+		opt(&c)
 	}
+	o := c.replay
 	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist) && recording():
-		return recordCassette(t, ctx, path, e, task, o)
+		return recordCassette(t, ctx, path, e, task, c)
 	case errors.Is(err, os.ErrNotExist):
 		t.Fatalf("cassette %s does not exist; record it with -agentflow.record or %s=1 (this runs the agent live)", path, RecordEnv)
 	case err != nil:
@@ -97,10 +115,14 @@ func Cassette(t testing.TB, path string, e agentflow.Entrypoint, task string, op
 	return res.Run
 }
 
-func recordCassette(t testing.TB, ctx context.Context, path string, e agentflow.Entrypoint, task string, o replay.Options) *agentflow.RunResult {
+func recordCassette(t testing.TB, ctx context.Context, path string, e agentflow.Entrypoint, task string, c cassetteConfig) *agentflow.RunResult {
 	t.Helper()
 	store := memstore.New()
-	res, err := e.Run(ctx, task, agentflow.WithStore(store), agentflow.WithInterceptors(o.Interceptors...))
+	opts := []agentflow.RunOption{agentflow.WithStore(store), agentflow.WithInterceptors(c.replay.Interceptors...)}
+	if c.turns != nil {
+		opts = append(opts, agentflow.WithTurnBlocks(c.turns...))
+	}
+	res, err := e.Run(ctx, task, opts...)
 	if res == nil {
 		t.Fatalf("cassette %s: recording run failed: %v", path, err)
 	}

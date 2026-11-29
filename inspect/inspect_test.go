@@ -109,7 +109,7 @@ func TestBlameRootCauseAndConsequence(t *testing.T) {
 		return res.OutputText(), nil
 	})
 	_, tr := record(t, wf)
-	b, err := inspect.Blame(tr, "")
+	b, err := inspect.Blame(tr, inspect.BlameOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,13 +150,13 @@ func TestBlameSiblingsAndSharedState(t *testing.T) {
 		})
 	}
 	_, tr := record(t, build(false))
-	b, err := inspect.Blame(tr, "/reader#0")
+	b, err := inspect.Blame(tr, inspect.BlameOptions{At: "/reader#0"})
 	if err != nil || b.Symptom == nil || b.Symptom.Kind != inspect.Expectation || len(b.RootCauses) != 0 {
 		t.Fatalf("undeclared: %v %s", err, b)
 	}
 
 	_, tr = record(t, build(true))
-	b, err = inspect.Blame(tr, "/reader#0")
+	b, err = inspect.Blame(tr, inspect.BlameOptions{At: "/reader#0"})
 	if err != nil || len(b.RootCauses) != 1 || b.RootCauses[0].SharedState != "file:x" || b.RootCauses[0].Anomaly.Path != "/writer#0" {
 		t.Fatalf("declared: %v %s", err, b)
 	}
@@ -176,11 +176,11 @@ func (d declared) Accesses(json.RawMessage) []trace.Access {
 
 func TestBlameNothingFailed(t *testing.T) {
 	_, tr := record(t, toolAgent(t, "a", "a", textTool("t", "ok", false), 0))
-	b, err := inspect.Blame(tr, "")
+	b, err := inspect.Blame(tr, inspect.BlameOptions{})
 	if err != nil || b.Symptom != nil || !strings.HasPrefix(b.String(), "BLAME  nothing failed") {
 		t.Fatalf("%v %s", err, b)
 	}
-	if _, err := inspect.Blame(tr, "/nobody#0"); err == nil {
+	if _, err := inspect.Blame(tr, inspect.BlameOptions{At: "/nobody#0"}); err == nil {
 		t.Fatal("blame at an unknown run")
 	}
 }
@@ -289,7 +289,7 @@ func TestRenderTreeShowsForkModes(t *testing.T) {
 func TestHTMLIsSelfContainedAndEscaped(t *testing.T) {
 	evil := "</script><script>alert(1)</script>"
 	_, tr := record(t, toolAgent(t, "a", "a", textTool("t", evil, true), 0))
-	b, _ := inspect.Blame(tr, "")
+	b, _ := inspect.Blame(tr, inspect.BlameOptions{})
 	var sb strings.Builder
 	if err := inspect.WriteHTML(&sb, tr, b); err != nil {
 		t.Fatal(err)

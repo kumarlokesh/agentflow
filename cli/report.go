@@ -63,6 +63,7 @@ type showRun struct {
 	Status       trace.RunStatus         `json:"status"`
 	Error        *trace.Error            `json:"error"`
 	Steps        int                     `json:"steps"`
+	Turns        int                     `json:"turns"`
 	Usage        llm.Usage               `json:"usage"`
 	Started      time.Time               `json:"started"`
 	Finished     *time.Time              `json:"finished"`
@@ -86,6 +87,7 @@ type showEffect struct {
 	Intercepted bool         `json:"intercepted,omitempty"`
 	Override    bool         `json:"override,omitempty"`
 	Replayed    bool         `json:"replayed,omitempty"`
+	Turn        int          `json:"turn,omitempty"`
 }
 
 type diffReport struct {

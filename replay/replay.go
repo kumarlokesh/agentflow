@@ -225,12 +225,21 @@ func runTree(ctx context.Context, e agentflow.Entrypoint, src trace.Store, trace
 	if opts.Task != nil {
 		task = llm.Blocks{llm.Text{Text: *opts.Task}}
 	}
+	turns := rp.tape.turns
+	if tm.fork != nil && !tm.fork.continueTurns && len(turns) > 0 {
+		if k := forkTurn(rp.tape, tm.fork.point); k > 0 && k <= len(turns) {
+			turns, rp.tape.limit = turns[:k-1], k
+		}
+	}
 	runOpts := []agentflow.RunOption{
 		agentflow.WithReplayer(rp),
 		agentflow.WithOrigin(origin),
 		agentflow.WithStore(dest),
 		agentflow.WithTaskBlocks(task),
 		agentflow.WithInterceptors(opts.Interceptors...),
+	}
+	if len(turns) > 0 {
+		runOpts = append(runOpts, agentflow.WithTurnBlocks(turns...))
 	}
 	if opts.OnDivergence != GoLive {
 		runOpts = append(runOpts, agentflow.WithLiveCallsDisabled())
@@ -998,16 +1007,17 @@ func (r *replayer) Finish(_ context.Context, status trace.RunStatus, output llm.
 	}
 	var missing []*entry
 	for _, e := range r.tape.entries {
-		if !e.consumed && e.parent == "" {
+		if !e.consumed && e.parent == "" && (r.tape.limit == 0 || e.turn <= r.tape.limit) {
 			missing = append(missing, e)
 		}
 	}
+	cut := r.tape.limit > 0 && r.tape.limit <= len(r.tape.turns)
 	var d *Divergence
 	if len(missing) > 0 {
 		first := missing[0]
 		d = &Divergence{Kind: MissingEffect, Path: r.tape.path, Effect: first.label, Step: first.step, SourceSeq: first.startedSeq}
 		d.Summary = summarize(*d, fmt.Sprintf("the recorded run went on to %s; this run ended (status %s) without it (%d recorded effect(s) unmatched)", first.label, status, len(missing)))
-	} else if r.tape.hasEnd && !r.diverged() {
+	} else if r.tape.hasEnd && !r.diverged() && !cut {
 		a, _ := json.Marshal(r.tape.output)
 		b, _ := json.Marshal(output)
 		if !bytes.Equal(a, b) {
@@ -1087,4 +1097,27 @@ func clip(raw json.RawMessage) string {
 		return s[:200] + "…"
 	}
 	return s
+}
+
+// forkTurn is the root run's turn that a fork point is in: its effect's, in
+// the root; the spawn's of the root's child it is under, otherwise. 0 if
+// unknown.
+func forkTurn(root *tape, pt *resolvedPoint) int {
+	if pt == nil {
+		return 0
+	}
+	if pt.path == "" || pt.path == "/" {
+		if e := root.byKey[pt.key]; e != nil {
+			return e.turn
+		}
+		return 0
+	}
+	top := pt.path
+	if i := strings.Index(top[1:], "/"); i >= 0 {
+		top = top[:i+1]
+	}
+	if e := root.spawns[top]; e != nil {
+		return e.turn
+	}
+	return 0
 }

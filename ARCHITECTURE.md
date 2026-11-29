@@ -177,6 +177,15 @@ Choose what to verify with care: a tool that reads live state (a database, the w
 
 **Ephemeral context and reasoning models.** Some providers bind each reasoning block to the exact messages before it (Anthropic: "The block is bound to a different conversation"). An ephemeral message is safe only if every later request still has it, at the same position and with the same content, everywhere before an earlier assistant message. Put stable context at index 0. Make context that changes per call a tool, so its results become part of the conversation. Or enable `anthropic.WithDropMismatchedThinking()`, which drops the affected reasoning instead of failing.
 
+## Conversations
+
+A run can be a conversation: the task is turn 1, and each later message from the person the agent talks to starts the next turn, recorded as a `message.appended` with `turn` (trace spec §6.2). `Agent.NewSession` runs one live (each `Send` is a turn, answered by the usual loop; `MaxSteps` applies per turn), and `WithTurns` runs a scripted one. The loop is the same: a turn runs until the model answers without tools, then the run waits for the next message. Steps and child paths count on across turns, so labels stay unique in the run.
+
+- **Replay** reads the recorded turn messages from the source root run and sends them again (`WithTurnBlocks`), so a conversation replays like a single task.
+- **Fork** sends turns only up to the one holding the fork point (for a point in a child, the turn of the root's spawn above it). The root's tape then expects nothing after that turn, so a sample that ends there reports no missing effects. `ContinueTurns` sends the rest.
+- **Blame** treats turns as barriers: every part of a causal path inside one run must stay in one turn of that run. A child's influence enters its parent at the join, which must be in the symptom's turn. In runs with one turn nothing changes; `-across-turns` turns it off, and `earlier_turns` counts what it left out.
+- **Imports**: a prompt the user typed in a Claude Code session starts a turn; text Claude Code injects as a user message (IDE context alone, `<task-notification>`, command output, interruption markers) doesn't.
+
 ## Fork
 
 `replay.Fork(ctx, entrypoint, store, traceID, opts)` re-runs a recorded trace up to a **fork point** (a run path and an effect label, e.g. `/metrics#0/sql#0` `llm#0`), applies **overrides** there, and continues live. It answers "does my fix fix *that* failure?" as a controlled experiment: everything upstream of the change is held fixed, and so is everything the change doesn't reach.

@@ -112,6 +112,17 @@ func (u Usage) Add(o Usage) Usage {
 	}
 }
 
+// Sub returns u minus o: the usage between two readings of a total.
+func (u Usage) Sub(o Usage) Usage {
+	return Usage{
+		InputTokens:      u.InputTokens - o.InputTokens,
+		OutputTokens:     u.OutputTokens - o.OutputTokens,
+		CacheReadTokens:  u.CacheReadTokens - o.CacheReadTokens,
+		CacheWriteTokens: u.CacheWriteTokens - o.CacheWriteTokens,
+		ReasoningTokens:  u.ReasoningTokens - o.ReasoningTokens,
+	}
+}
+
 // Total is input plus output tokens.
 func (u Usage) Total() int { return u.InputTokens + u.OutputTokens }
 

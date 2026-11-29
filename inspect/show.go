@@ -80,6 +80,9 @@ func RenderTree(w io.Writer, t *Trace) error {
 			if r.Steps != 1 {
 				steps += "s"
 			}
+			if len(r.Turns) > 1 {
+				steps += fmt.Sprintf(", %d turns", len(r.Turns))
+			}
 		}
 		fmt.Fprintf(&sb, "%s  %-8s  %s  %-9s  %-8s  %s\n", pad(rw.name, nameW), r.Kind, pad(r.Agent, agentW), r.Status, steps, effectsLine(r))
 		for _, a := range r.Anomalies {
@@ -104,7 +107,12 @@ func effectsLine(r *Run) string {
 			delegated[e.Parent] = e.Child[strings.LastIndex(e.Child, "/")+1:]
 		}
 	}
+	turn := 1
 	for _, e := range r.Effects {
+		if e.Turn > turn && e.Parent == "" {
+			turn = e.Turn
+			parts = append(parts, fmt.Sprintf("│turn %d:", turn))
+		}
 		for i, m := range r.Modes {
 			if !placed[i] && ((m.Cause != nil && *m.Cause == e.Seq) || (m.Cause == nil && m.Seq < e.Seq)) {
 				parts, placed[i] = append(parts, "↯"+m.Reason), true

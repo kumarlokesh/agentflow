@@ -70,6 +70,9 @@ type RunResult struct {
 	Usage    llm.Usage
 	Steps    int
 	Duration time.Duration
+	// Turns is the number of turns of the run's conversation: 1 for a
+	// single task (see Session and WithTurns).
+	Turns int
 	// Store holds the run's trace.
 	Store trace.Store
 	// Children are the runs this run started, in the order of their
@@ -150,13 +153,15 @@ type runOptions struct {
 	interceptors []Interceptor
 	observers    []trace.Observer
 	limits       *TreeLimits
+	turns        []llm.Blocks // WithTurns: later turns, scripted
+	conversation conversation // a Session's
 }
 
 // treeOptions reports whether any option other than the task is set; those
 // configure a whole trace, so a child run can't take them.
 func (o *runOptions) treeOptions() bool {
 	return o.replayer != nil || o.origin != nil || o.store != nil || o.noLive ||
-		len(o.interceptors) > 0 || len(o.observers) > 0 || o.limits != nil
+		len(o.interceptors) > 0 || len(o.observers) > 0 || o.limits != nil || o.turns != nil || o.conversation != nil
 }
 
 // The options below configure the whole trace when given to a top-level

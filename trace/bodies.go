@@ -172,6 +172,10 @@ const (
 type MessageAppended struct {
 	Message   *llm.Message `json:"message,omitempty"`
 	SourceSeq *uint64      `json:"source_seq,omitempty"`
+	// Turn, if set (2 or more), says this user message starts that turn of
+	// the run: a new message from the person the agent converses with. The
+	// task is turn 1 (spec §6.2).
+	Turn int `json:"turn,omitempty"`
 }
 
 // ConversationReplaced replaces the whole conversation (compaction).

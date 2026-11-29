@@ -12,8 +12,10 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/kumarlokesh/agentflow"
+	"github.com/kumarlokesh/agentflow/agentflowtest"
 	"github.com/kumarlokesh/agentflow/cli"
 	"github.com/kumarlokesh/agentflow/examples/team/triage"
+	"github.com/kumarlokesh/agentflow/llm"
 	"github.com/kumarlokesh/agentflow/trace/memstore"
 )
 
@@ -140,6 +142,21 @@ func TestReports(t *testing.T) {
 	if _, err := os.Stat(out); err != nil {
 		t.Fatal(err)
 	}
+
+	// A conversation: turn numbers in show, and in blame.
+	chat, err := agentflow.NewAgent(agentflow.AgentConfig{Name: "chat", ModelName: "m",
+		Model: agentflowtest.ModelFunc(func(context.Context, *llm.Request) (*llm.Response, error) { return agentflowtest.Reply("ok"), nil })})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, err := chat.Run(ctx, "hi", agentflow.WithStore(store), agentflow.WithTurns("more", "bye"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := run(buggy, 0, "show", conv.TraceID); doc["runs"].([]any)[0].(map[string]any)["turns"] != 3.0 {
+		t.Fatalf("show turns: %v", doc["runs"])
+	}
+	run(buggy, 0, "blame", conv.TraceID)
 
 	run(buggy, cli.ExitUsage, "show", "abc")
 	run(buggy, cli.ExitUsage, "nope")

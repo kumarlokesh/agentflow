@@ -64,6 +64,7 @@ From `show`: the run tree and the anomalies. It has no inputs, outputs or conver
 | `runs[].parent` | string or null | The parent's path; null for the root. |
 | `runs[].error` | error or null | The run's error, if it ended with one. |
 | `runs[].steps` | integer | Model steps. |
+| `runs[].turns` | integer | Turns of the run's conversation; 1 for a single task (trace spec §6.2). |
 | `runs[].usage` | usage | Tokens used by the run's own model calls. |
 | `runs[].started`, `finished` | time; time or null | |
 | `runs[].expectations` | array | `{seq, name, pass, detail?}`: the run's expectations (trace spec §6.6). |
@@ -84,6 +85,7 @@ An effect is `{label, kind, name, step, seq, done}` plus optional fields:
 | `child` (optional) | A spawn's child path. |
 | `failure` (optional) | The error, if it failed. |
 | `is_error`, `intercepted`, `override`, `replayed` (optional, true only) | A tool error result; an outcome made by an interceptor; an outcome set by a fork override; an outcome answered from a recording. |
+| `turn` (optional) | The run's turn the effect started in, for a run with more than one. |
 
 ### 3.3 `agentflow.diff`
 
@@ -109,6 +111,8 @@ From `blame`: the anomalies that explain a symptom.
 | `symptom` | anomaly or null | What is explained. Null if nothing in the trace failed. |
 | `root_causes` | array | `{anomaly, chain, shared_state?}`, in time order. `chain` is the hops from the root cause's run to the symptom's: `{from, to, effect, kind}`, with `kind` `joined` (a child's result into its parent), `task` (a parent's task into a child) or `shared_state` (a declared write read by another run; `shared_state` names the resource). |
 | `consequences` | integer | Other anomalies upstream of the symptom, explained by the root causes. |
+| `turn` | integer, optional | The symptom's turn, when its run has more than one. |
+| `earlier_turns` | integer | Anomalies that would be upstream if causes could cross turns. By default, a cause must reach the symptom without leaving the turn it is in, within each run on its way; `-across-turns` lifts that and counts them in `root_causes` and `consequences` instead. |
 | `anomalies` | array | Every anomaly in the trace. |
 
 ### 3.5 `agentflow.replay`

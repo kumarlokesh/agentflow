@@ -174,6 +174,15 @@ A child's `run.started.parent.run_id` and the parent's `run.spawned.child_run_id
 |---|---|---|
 | `message` | message | The message, inline. |
 | `source_seq` | integer | The `seq` of an earlier `llm.completed` in this run. Its `message` is appended unchanged. This avoids storing model responses twice. |
+| `turn` | integer, *opt* | This message starts turn `turn` of the run (see below). |
+
+**Turns.** A run can be a conversation: the task, then further messages from the person (or program) the agent converses with, each answered in turn. A run's first turn starts at `run.started`: the task is turn 1. A `message.appended` with `turn` starts a later turn. Rules:
+
+- `turn` appears only with `message`, and only on a message with role `user`.
+- In a run, turn numbers start at 2 and increase by exactly 1.
+- An event belongs to the turn of the latest turn start at or before it.
+
+`turn` changes nothing in the conversation fold ([§9](#9-conversation-and-request-reconstruction)): the message is appended like any other. A run without `turn` fields has one turn.
 
 **`conversation.replaced`**: replaces the whole conversation, for example after compaction.
 

@@ -111,6 +111,11 @@ type ForkOptions struct {
 	// tree; answers from the recording count. 0: twice the source's total,
 	// at least 20,000. Negative: no limit.
 	MaxTokens int
+	// ContinueTurns, for a conversation (a run with turns), sends the
+	// recorded turns after the one the fork point is in. By default a
+	// sample ends after that turn: the later turns were written in reply
+	// to answers the fork changes.
+	ContinueTurns bool
 	// MaxConcurrentSamples runs samples concurrently; default 1.
 	MaxConcurrentSamples int
 	// Interceptors are installed on every run (see Options.Interceptors).
@@ -204,8 +209,10 @@ type resolvedPoint struct {
 type forkState struct {
 	point    *resolvedPoint
 	switchAt bool // go live at the point (false for the probe)
-	reached  bool
-	before   []Divergence // in the point's run, before it was reached
+	// continueTurns sends the recorded turns after the fork point's turn.
+	continueTurns bool
+	reached       bool
+	before        []Divergence // in the point's run, before it was reached
 
 	unknown   AccessPolicy
 	allow     map[string]bool
@@ -404,7 +411,7 @@ func Fork(ctx context.Context, e agentflow.Entrypoint, src trace.Store, traceID 
 // runSample runs one fork sample.
 func runSample(ctx context.Context, e agentflow.Entrypoint, src trace.Store, traceID string, lineage map[string]map[string]*agentflow.Patch,
 	pt *resolvedPoint, p *agentflow.Patch, origin trace.Origin, budget int, opts ForkOptions) Sample {
-	fs := &forkState{point: pt, switchAt: true, unknown: opts.UnknownAccess, allow: map[string]bool{}, writes: map[string]bool{}}
+	fs := &forkState{point: pt, switchAt: true, unknown: opts.UnknownAccess, allow: map[string]bool{}, writes: map[string]bool{}, continueTurns: opts.ContinueTurns}
 	if budget > 0 {
 		fs.maxTokens = budget
 	}
@@ -511,7 +518,7 @@ func short(id string) string {
 // an early divergence it also returns that divergence's point.
 func probe(ctx context.Context, e agentflow.Entrypoint, src trace.Store, traceID string, lineage map[string]map[string]*agentflow.Patch,
 	pt *resolvedPoint, opts ForkOptions) (*Point, error) {
-	fs := &forkState{point: pt, writes: map[string]bool{}}
+	fs := &forkState{point: pt, writes: map[string]bool{}, continueTurns: opts.ContinueTurns}
 	ropts := Options{OnDivergence: Stop, Interceptors: opts.Interceptors, Dest: memstore.New()}
 	origin := trace.Origin{Kind: trace.OriginReplay, SourceTraceID: traceID, Mode: "probe"}
 	result, tm, err := runTree(ctx, e, src, traceID, ropts, clonePatches(lineage), &forkRun{state: fs, origin: origin})

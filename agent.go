@@ -223,7 +223,8 @@ func endStatus(ctx context.Context, err error) trace.RunStatus {
 	return trace.StatusFailed
 }
 
-// loop is the Observe-Think-Act loop.
+// loop runs an agent: the task, then each later turn of its conversation,
+// if it has one (a Session, WithTurns).
 func (rs *runState) loop(ctx context.Context, task llm.Blocks) (trace.RunStatus, llm.Blocks, int, error) {
 	a := rs.agent
 	user := llm.Message{Role: llm.RoleUser, Blocks: task}
@@ -232,8 +233,48 @@ func (rs *runState) loop(ctx context.Context, task llm.Blocks) (trace.RunStatus,
 	}
 	conv := []llm.Message{user}
 	rs.cfg = runConfig{model: a.modelName, system: a.system, params: a.params, tools: a.specs}
+	cv := rs.conversation
 	steps := 0
-	for step := 0; step < a.maxSteps; step++ {
+	for turn := 1; ; turn++ {
+		tctx, release := ctx, func() {}
+		if cv != nil {
+			tctx, release = cv.turnContext(ctx)
+		}
+		before := rs.usageNow()
+		status, output, n, err := rs.turn(tctx, &conv, steps)
+		release()
+		steps += n
+		if status != trace.StatusCompleted || cv == nil {
+			return status, output, steps, err
+		}
+		next, ok, err := cv.next(ctx, &TurnResult{Turn: turn, Output: output, Steps: n, Usage: rs.usageNow().Sub(before)})
+		if err != nil {
+			return endStatus(ctx, err), output, steps, err
+		}
+		if !ok {
+			return trace.StatusCompleted, output, steps, nil
+		}
+		msg := llm.Message{Role: llm.RoleUser, Blocks: next}
+		if _, err := rs.w.Write(ctx, &trace.MessageAppended{Message: &msg, Turn: turn + 1}, nil); err != nil {
+			return trace.StatusFailed, nil, steps, err
+		}
+		conv = append(conv, msg)
+		rs.mu.Lock()
+		rs.turns = turn + 1
+		rs.mu.Unlock()
+	}
+}
+
+// turn is the Observe-Think-Act loop, until the model answers without
+// calling tools, for at most MaxSteps model calls. Steps are numbered from
+// base across the run's turns. It returns the steps it took.
+func (rs *runState) turn(ctx context.Context, convp *[]llm.Message, base int) (trace.RunStatus, llm.Blocks, int, error) {
+	a := rs.agent
+	conv := *convp
+	defer func() { *convp = conv }()
+	steps := 0
+	for i := 0; i < a.maxSteps; i++ {
+		step := base + i
 		if err := ctx.Err(); err != nil {
 			return trace.StatusCancelled, nil, steps, err
 		}
@@ -278,7 +319,7 @@ func (rs *runState) loop(ctx context.Context, task llm.Blocks) (trace.RunStatus,
 		if err != nil {
 			return endStatus(ctx, err), nil, steps, err
 		}
-		steps = step + 1
+		steps = i + 1
 		if out.Failure != nil {
 			ferr := fmt.Errorf("model call failed (%s): %s", out.Failure.Code, out.Failure.Message)
 			if out.Failure.Code == llm.ErrCodeCancelled || ctx.Err() != nil {

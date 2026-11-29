@@ -34,6 +34,7 @@ agentflow records every model call, tool call, and side effect in a trace. You c
 | Multi-agent run trees: delegation, workflows, parallel children; team replay | Working |
 | Fork with overrides, team-aware spreading, samples, baseline arm and pass rates | Working |
 | Recording Claude Code sessions (sub-agents as child runs), live through hooks | Working |
+| Conversations: an agent session recorded as one run, one turn per message; replay, fork and blame by turn | Working |
 | CI: `-json` reports on every inspection and replay command, promoting a fork sample to a cassette, cassette directories | Working |
 
 ## Try it
@@ -177,6 +178,17 @@ func TestRegressions(t *testing.T) {
 
 Without `Verify`, tool and context-provider results come from the recording: replay checks what your code asks for and what it does with the answers, not the code behind the effect. Verify only what is deterministic in tests; a tool that reads a live database will differ for reasons unrelated to your code.
 
+A conversation is one run with several turns. Each `Send` is a turn; `Close` ends the run:
+
+```go
+sess, _ := agent.NewSession(ctx, agentflow.WithStore(store))
+t1, _ := sess.Send(ctx, "Why is checkout slow?")         // turn 1: the task
+t2, _ := sess.Send(ctx, "Which service should I page?")  // turn 2
+res, _ := sess.Close(ctx)                                 // res.Turns == 2
+```
+
+`agentflow.WithTurns("…", "…")` runs a scripted conversation in one `Run` call, and `agentflowtest.Turns(...)` records a cassette as one. Replay sends the recorded turns again. A fork's samples end after the turn the fork point is in, because later turns were written in reply to answers the fork changes (`ForkOptions.ContinueTurns` sends them anyway).
+
 Teams are built from the same agents. A delegate tool lets one agent's model start another agent; a workflow starts agents from Go code. Every run lands in one trace, and `replay.Run` and cassettes accept a workflow as well as an agent:
 
 ```go
@@ -240,6 +252,8 @@ agentflow hook claude-code -settings                             # hooks that ke
 ```
 
 Add the printed hooks to `.claude/settings.json`: each turn, sub-agent and session end then updates the trace in the project's `.agentflow/`. Credentials found in transcripts (API keys, tokens) are redacted by default.
+
+Each prompt you type is a turn, and `blame` explains a failure from its own turn: in a long session, what went wrong hours earlier isn't blamed for what goes wrong now. `blame -across-turns` lifts that, and the report says how many earlier anomalies it left out. Text Claude Code adds as a user message (IDE context alone, background agents' results, command output) doesn't start a turn. Sessions imported before turns were recorded get them when re-imported into a new store.
 
 To give your own program the CLI, with `replay` and `fork` for your agents:
 

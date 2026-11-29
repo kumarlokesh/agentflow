@@ -248,11 +248,13 @@ func TestEveryField(t *testing.T) {
 		t.Run(string(b.Kind()), func(t *testing.T) {
 			fill(reflect.ValueOf(b).Elem(), "")
 			if m, ok := b.(*trace.MessageAppended); ok {
-				// message and source_seq are exclusive: check each form.
+				// message and source_seq are exclusive, and turn goes with
+				// a user message: check each form.
+				m.Turn, m.Message.Role = 2, llm.RoleUser
 				src := m.SourceSeq
 				m.SourceSeq = nil
 				check(t, m)
-				m.Message, m.SourceSeq = nil, src
+				m.Message, m.SourceSeq, m.Turn = nil, src, 0
 			}
 			check(t, b)
 		})
@@ -334,6 +336,12 @@ func TestRejects(t *testing.T) {
 		{"short fingerprint", "tool.started", func(m map[string]any) { body(m)["fingerprint"] = "sha256:abc" }, false},
 		{"both message forms", "message.appended", func(m map[string]any) { body(m)["source_seq"] = 3 }, false},
 		{"neither message form", "message.appended", func(m map[string]any) { delete(body(m), "message") }, false},
+		{"turn 1 is the task", "message.appended", func(m map[string]any) { body(m)["turn"] = 1 }, false},
+		{"turn without a message", "message.appended", func(m map[string]any) {
+			delete(body(m), "message")
+			body(m)["source_seq"], body(m)["turn"] = 3, 2
+		}, false},
+		{"turn 0", "message.appended", func(m map[string]any) { body(m)["turn"] = 0 }, false},
 		{"incomplete is never written", "run.finished", func(m map[string]any) { body(m)["status"] = "incomplete" }, false},
 		{"unknown role", "message.appended", func(m map[string]any) {
 			body(m)["message"].(map[string]any)["role"] = "system"
