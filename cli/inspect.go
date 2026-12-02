@@ -239,7 +239,9 @@ func (c *env) export(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	out := fs.String("o", "", "output file (default: stdout)")
 	html := fs.Bool("html", false, "write one self-contained HTML page (with the blame result) instead of a bundle")
-	pos, err := parse(fs, args, 1, "export <id> [-html] [-o file]")
+	summary := fs.Bool("summary", false, "with -html: a smaller page to share; cuts long values (see -max-string) and leaves out conversations")
+	maxString := fs.Int("max-string", inspect.DefaultMaxString, "with -html: cut longer strings to this many bytes; 0 for no cap (-summary: 2048)")
+	pos, err := parse(fs, args, 1, "export <id> [-html [-summary] [-max-string n]] [-o file]")
 	if err != nil {
 		return err
 	}
@@ -267,7 +269,21 @@ func (c *env) export(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return inspect.WriteHTML(w, t, b)
+	opts := inspect.HTMLOptions{Blame: b, Summary: *summary, MaxString: *maxString}
+	if *summary && !flagSet(fs, "max-string") {
+		opts.MaxString = inspect.SummaryMaxString
+	}
+	if opts.MaxString == 0 {
+		opts.MaxString = -1 // no cap
+	}
+	return inspect.WriteHTML(w, t, opts)
+}
+
+// flagSet reports whether the flag name was given on the command line.
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
 }
 
 // describe summarizes an event on one line.

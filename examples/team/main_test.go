@@ -127,7 +127,7 @@ func TestBlameFindsTheFault(t *testing.T) {
 		t.Fatalf("chain %v\n%s", hops, b)
 	}
 	var html strings.Builder
-	if err := inspect.WriteHTML(&html, tr, b); err != nil || !strings.Contains(html.String(), "run_query") {
+	if err := inspect.WriteHTML(&html, tr, inspect.HTMLOptions{Blame: b}); err != nil || !strings.Contains(html.String(), "run_query") {
 		t.Fatalf("html: %v", err)
 	}
 }

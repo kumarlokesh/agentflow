@@ -70,7 +70,15 @@ details summary { cursor: pointer; color: var(--accent); }
   var data = JSON.parse(document.getElementById("data").textContent);
   var t = data.trace, blame = data.blame;
   var byPath = {};
-  t.runs.forEach(function (r) { byPath[r.path] = r; r.children = []; });
+  t.runs.forEach(function (r) {
+    byPath[r.path] = r; r.children = []; r.toolInputs = {};
+    // Tool inputs are kept on the tool effects only; tool_use blocks in model
+    // outputs refer to them by call ID (input_omitted).
+    r.effects.forEach(function (e) {
+      if (e.kind === "tool" && e.label.indexOf("/") < 0) r.toolInputs[e.label.replace(/^tool:/, "").replace(/#\d+$/, "")] = e.input;
+    });
+  });
+  var current = null; // the run on display
   t.runs.forEach(function (r) { if (r.parent && byPath[r.parent]) byPath[r.parent].children.push(r); });
 
   function el(tag, attrs, kids) {
@@ -87,12 +95,15 @@ details summary { cursor: pointer; color: var(--accent); }
   function text(blocks) {
     if (!Array.isArray(blocks)) return blocks == null ? "" : JSON.stringify(blocks, null, 2);
     return blocks.map(function (b) {
+      var opaque = b.ext_bytes ? " [provider data (" + b.ext_bytes + " bytes) not shown]" : "";
       switch (b.type) {
-        case "text": return b.text;
-        case "tool_use": return "[call " + b.name + " " + JSON.stringify(b.input) + "]";
-        case "tool_result": return "[result " + b.call_id + (b.is_error ? " (error)" : "") + ": " + text(b.content) + "]";
-        case "reasoning": return "[reasoning" + (b.text ? ": " + b.text : "") + "]";
-        default: return "[" + b.type + "]";
+        case "text": return b.text + opaque;
+        case "tool_use":
+          var input = b.input_omitted && current ? current.toolInputs[b.call_id] : b.input;
+          return "[call " + b.name + " " + JSON.stringify(input) + "]" + opaque;
+        case "tool_result": return "[result " + b.call_id + (b.is_error ? " (error)" : "") + ": " + text(b.content) + "]" + opaque;
+        case "reasoning": return "[reasoning" + (b.text ? ": " + b.text : "") + "]" + opaque;
+        default: return "[" + b.type + "]" + opaque;
       }
     }).join("\n");
   }
@@ -111,6 +122,10 @@ details summary { cursor: pointer; color: var(--accent); }
     (origin.arm ? " · " + origin.arm + " sample " + origin.sample : "") +
     " · " + t.runs.length + " run(s) · root " + root.status;
   document.getElementById("meta").textContent = meta;
+  if (data.summary) {
+    document.getElementById("meta").appendChild(el("div", { cls: "warn",
+      text: "Summary export: long values are cut at " + data.summary.max_string + " bytes, and conversations are left out. Export without -summary, or export the bundle, for everything." }));
+  }
 
   var anomalous = {};
   (t.anomalies || []).forEach(function (a) { anomalous[a.path + "@" + a.seq] = a; anomalous[a.path] = true; });
@@ -151,6 +166,7 @@ details summary { cursor: pointer; color: var(--accent); }
 
   function select(path, seq) {
     var r = byPath[path];
+    current = r;
     Object.keys(buttons).forEach(function (k) { buttons[k].setAttribute("aria-current", k === path ? "true" : "false"); });
     view.textContent = "";
     var bp = blamePanel();

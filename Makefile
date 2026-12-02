@@ -1,4 +1,4 @@
-.PHONY: build test spec cover lint fmt vet clean docker-build docker-run all check
+.PHONY: build test spec cover lint fmt vet clean all check release
 
 BINARY_NAME := agentflow
 BUILD_DIR   := bin
@@ -45,13 +45,10 @@ vet:
 clean:
 	rm -rf $(BUILD_DIR) $(COVER_FILE) coverage.html
 
-# Build Docker image
-docker-build:
-	docker build -t $(BINARY_NAME):latest .
-
-# Run in Docker
-docker-run:
-	docker run --rm -it $(BINARY_NAME):latest
+# Prepare a release of every module: make release VERSION=v0.1.0
+# (sets versions, runs every module's tests, prints the tag commands)
+release:
+	scripts/release.sh $(VERSION)
 
 # Full check: format, vet, lint, test, spec conformance
 check: fmt vet lint test spec

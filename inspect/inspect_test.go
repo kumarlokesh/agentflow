@@ -291,7 +291,7 @@ func TestHTMLIsSelfContainedAndEscaped(t *testing.T) {
 	_, tr := record(t, toolAgent(t, "a", "a", textTool("t", evil, true), 0))
 	b, _ := inspect.Blame(tr, inspect.BlameOptions{})
 	var sb strings.Builder
-	if err := inspect.WriteHTML(&sb, tr, b); err != nil {
+	if err := inspect.WriteHTML(&sb, tr, inspect.HTMLOptions{Blame: b}); err != nil {
 		t.Fatal(err)
 	}
 	h := sb.String()
@@ -318,5 +318,36 @@ func TestHTMLIsSelfContainedAndEscaped(t *testing.T) {
 	}
 	if payload.Trace.ID != tr.ID || !strings.Contains(string(payload.Trace.Runs[0].Effects[1].Output), "alert(1)") {
 		t.Fatalf("payload %+v", payload.Trace)
+	}
+}
+
+func TestHTMLSummary(t *testing.T) {
+	long := strings.Repeat("x", 10_000)
+	_, tr := record(t, toolAgent(t, "a", "a", textTool("t", long, false), 0))
+	page := func(opts inspect.HTMLOptions) string {
+		var sb strings.Builder
+		if err := inspect.WriteHTML(&sb, tr, opts); err != nil {
+			t.Fatal(err)
+		}
+		return sb.String()
+	}
+	full, sum := page(inspect.HTMLOptions{}), page(inspect.HTMLOptions{Summary: true, MaxString: inspect.SummaryMaxString})
+	if !strings.Contains(full, long) {
+		t.Fatal("the default page should keep the tool output")
+	}
+	if !strings.Contains(full, `"conversation"`) {
+		t.Fatal("the default page should keep the conversation")
+	}
+	if strings.Contains(full, `"summary":{`) {
+		t.Fatal("the default page has a summary marker")
+	}
+	if strings.Contains(sum, long) || !strings.Contains(sum, "7952 more bytes not shown") {
+		t.Fatal("the summary should cut the tool output at 2 KiB")
+	}
+	if strings.Contains(sum, `"conversation"`) || !strings.Contains(sum, `"summary":{"max_string":2048}`) {
+		t.Fatal("the summary should leave out conversations and say it is a summary")
+	}
+	if len(sum) >= len(full) {
+		t.Fatalf("summary %d bytes, full %d", len(sum), len(full))
 	}
 }

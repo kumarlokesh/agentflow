@@ -149,8 +149,9 @@ func (f InterceptorFunc) Intercept(ctx context.Context, call *Call, next Invoker
 	return f(ctx, call, next)
 }
 
-// Replayer answers effects from a recording. Package replay implements it;
-// install one with WithReplayer.
+// Replayer answers effects from a recording. Package replay implements it,
+// and installs it with WithReplayer; programs normally don't implement or
+// call it themselves.
 type Replayer interface {
 	// Begin is called right after an effect's start event is written,
 	// before user interceptors run: for every effect at run level, for
@@ -213,7 +214,7 @@ type ConfigPatch struct {
 	DisableTools []string
 }
 
-// Decision is a Replayer's verdict for one call.
+// Decision is a Replayer's verdict for one call (see Replayer).
 type Decision struct {
 	Mode Mode
 	// Switch, if set, is written as a run.mode_changed event: the run

@@ -1,0 +1,41 @@
+# Builds the agentflow command for each platform and attaches it to the
+# GitHub release of a root tag (vX.Y.Z). Run by .github/workflows/release.yaml.
+version: 2
+
+project_name: agentflow
+
+builds:
+  - id: agentflow
+    main: ./cmd/agentflow
+    binary: agentflow
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Tag }} -X main.commit={{ .ShortCommit }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - id: agentflow
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+
+# Release notes come from CHANGELOG.md (the workflow passes them), not from
+# commit messages.
+changelog:
+  disable: true
+
+release:
+  draft: true

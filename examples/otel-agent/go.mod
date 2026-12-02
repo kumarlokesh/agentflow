@@ -10,10 +10,10 @@ replace (
 )
 
 require (
-	github.com/kumarlokesh/agentflow v0.0.0-00010101000000-000000000000
-	github.com/kumarlokesh/agentflow/observe/otel v0.0.0-00010101000000-000000000000
-	github.com/kumarlokesh/agentflow/providers/anthropic v0.0.0-00010101000000-000000000000
-	github.com/kumarlokesh/agentflow/providers/retry v0.0.0-00010101000000-000000000000
+	github.com/kumarlokesh/agentflow v0.1.0
+	github.com/kumarlokesh/agentflow/observe/otel v0.1.0
+	github.com/kumarlokesh/agentflow/providers/anthropic v0.1.0
+	github.com/kumarlokesh/agentflow/providers/retry v0.1.0
 	github.com/prometheus/client_golang v1.23.2
 	go.opentelemetry.io/otel v1.43.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.43.0

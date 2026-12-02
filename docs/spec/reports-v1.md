@@ -2,6 +2,7 @@
 
 This document specifies the JSON that agentflow commands print with `-json`. It is written for scripts and CI jobs that read those reports: a PR check that posts where a change diverged, a gate on a fork's pass rate, a dashboard of failures.
 
+- **Status:** stable as of v0.1.0. Changes follow [§5 Versioning](#5-versioning).
 - **Schema:** [`reports-v1.schema.json`](reports-v1.schema.json) (JSON Schema 2020-12). Objects it refers to from traces (origins, errors, usage, events) are defined in [`trace-v1.schema.json`](trace-v1.schema.json).
 - **Reference implementation:** the Go package `github.com/kumarlokesh/agentflow/cli`. The agentflow command, and any program built with `cli.Main`, prints these reports.
 

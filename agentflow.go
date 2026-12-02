@@ -1,15 +1,22 @@
 // Package agentflow is a runtime for AI agents in which every run is
-// recorded as a trace that can be replayed against new code, diffed, and
-// (in later versions) forked.
+// recorded as a causal trace that can be replayed against new code, diffed,
+// and forked at any step.
 //
-// An Agent runs an Observe-Think-Act loop. Agents can start other agents,
-// as tools the model calls (Delegate) or from Go code (a Workflow, Spawn,
-// SpawnAll); every run a top-level run causes lands in its trace as a tree. Everything nondeterministic the
-// loop does (model calls, tool calls, context providers, and effects
-// declared with Do) crosses one effect boundary, where it is recorded in a
-// trace.Store and passes through a chain of Interceptors. Package replay
-// re-runs current code against a recorded trace and reports exactly where
-// the new run diverges.
+// An Agent runs an Observe-Think-Act loop. Agents can start other agents, as
+// tools the model calls (Delegate) or from Go code (a Workflow, Spawn,
+// SpawnAll); every run a top-level run causes lands in its trace as a tree.
+// A Session records a conversation as one run, one turn per message.
+//
+// Everything nondeterministic the loop does (model calls, tool calls,
+// context providers, and effects declared with Do) crosses one effect
+// boundary, where it is recorded in a trace.Store and passes through a chain
+// of Interceptors.
+//
+// Package replay re-runs current code against a recorded trace and reports
+// exactly where the new run diverges, and forks a recorded run with a change.
+// Package agentflowtest turns recorded traces into go test regression tests.
+// Package inspect explains traces (tree view, diff, blame, HTML), and
+// package cli puts all of it behind a command line.
 package agentflow
 
 import (
@@ -168,7 +175,8 @@ func (o *runOptions) treeOptions() bool {
 // run; a run started inside another run (a child) accepts only
 // WithTaskBlocks.
 
-// WithReplayer installs a replayer at the replayer slot.
+// WithReplayer installs a replayer at the replayer slot. Package replay
+// uses it; programs normally call replay.Run or replay.Fork instead.
 func WithReplayer(r Replayer) RunOption { return func(o *runOptions) { o.replayer = r } }
 
 // WithOrigin stamps the root run's origin (default: live).

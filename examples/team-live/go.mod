@@ -3,9 +3,9 @@ module github.com/kumarlokesh/agentflow/examples/team-live
 go 1.24
 
 require (
-	github.com/kumarlokesh/agentflow v0.0.0
-	github.com/kumarlokesh/agentflow/providers/anthropic v0.0.0
-	github.com/kumarlokesh/agentflow/providers/retry v0.0.0
+	github.com/kumarlokesh/agentflow v0.1.0
+	github.com/kumarlokesh/agentflow/providers/anthropic v0.1.0
+	github.com/kumarlokesh/agentflow/providers/retry v0.1.0
 )
 
 require github.com/google/uuid v1.6.0 // indirect

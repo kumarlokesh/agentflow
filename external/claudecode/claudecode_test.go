@@ -390,7 +390,7 @@ func TestImportedTracesAreForReading(t *testing.T) {
 	if err != nil || len(b.RootCauses) != 1 || b.RootCauses[0].Anomaly.Effect != "tool:Bash(t1)" {
 		t.Fatalf("%v %s", err, b)
 	}
-	if err := inspect.WriteHTML(&sb, tr, b); err != nil {
+	if err := inspect.WriteHTML(&sb, tr, inspect.HTMLOptions{Blame: b}); err != nil {
 		t.Fatal(err)
 	}
 }
