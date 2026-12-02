@@ -65,4 +65,7 @@ done
 for t in "${tags[@]}"; do
 	echo "  git tag -a $t -m \"agentflow $version\""
 done
-echo "  git push origin ${tags[*]}"
+# GitHub creates no push events when more than three tags are pushed at
+# once, so the root tag, which starts the release workflow, goes on its own.
+echo "  git push origin ${tags[*]:1}"
+echo "  git push origin ${tags[0]}"
